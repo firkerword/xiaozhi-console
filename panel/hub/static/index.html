@@ -161,6 +161,21 @@ body{min-height:100vh;background:
           <option value="0">关闭</option>
         </select>
       </label>
+      <label class="cfg-field">低电量省电
+        <select id="cfgPowerSave">
+          <option value="1">开启</option>
+          <option value="0">关闭</option>
+        </select>
+      </label>
+      <label class="cfg-field">省电电量阈值（%）
+        <input id="cfgPowerPct" type="number" min="5" max="50">
+      </label>
+      <label class="cfg-field">省电背光亮度（50-400）
+        <input id="cfgPowerBright" type="number" min="50" max="400" step="10">
+      </label>
+      <label class="cfg-field">省电显示时长（秒）
+        <input id="cfgPowerClock" type="number" min="2" max="45">
+      </label>
     </div>
     <div class="cfg-actions">
       <button class="btn primary" id="btnSaveCfg" type="button">保存时间设置</button>
@@ -284,6 +299,10 @@ function render(){
     if($('cfgVoiceEnd')) $('cfgVoiceEnd').value = src.voice_end_sec ?? 10;
     if($('cfgHome')) $('cfgHome').value = src.home_longpress_ms ?? 1500;
     if($('cfgEnabled')) $('cfgEnabled').value = String(src.enabled ?? 1);
+    if($('cfgPowerSave')) $('cfgPowerSave').value = String(src.power_save ?? 1);
+    if($('cfgPowerPct')) $('cfgPowerPct').value = src.power_save_pct ?? 20;
+    if($('cfgPowerBright')) $('cfgPowerBright').value = src.power_save_bright ?? 200;
+    if($('cfgPowerClock')) $('cfgPowerClock').value = src.power_save_clock_sec ?? 10;
   }
   $('infoUpdated').textContent = hub.last_update ? new Date(hub.last_update * 1000).toLocaleTimeString() : '--';
   $('infoHa').innerHTML = hub.ha_bridge ? pill('已连接','ok') : pill('未配置','warn');
@@ -356,7 +375,7 @@ async function showNow(){
 $('btnRefresh').onclick = () => { fetchHub(); toast('已刷新'); };
 $('btnShow').onclick = showNow;
 
-['cfgIdle','cfgClock','cfgVoiceEnd','cfgHome','cfgEnabled'].forEach(id => {
+['cfgIdle','cfgClock','cfgVoiceEnd','cfgHome','cfgEnabled','cfgPowerSave','cfgPowerPct','cfgPowerBright','cfgPowerClock'].forEach(id => {
   const el = $(id);
   if(el) el.addEventListener('input', () => { cfgDirty = true; });
 });
@@ -370,7 +389,11 @@ async function saveClockConfig(){
       clock_sec: Number($('cfgClock').value),
       voice_end_sec: Number($('cfgVoiceEnd').value),
       home_longpress_ms: Number($('cfgHome').value),
-      enabled: Number($('cfgEnabled').value)
+      enabled: Number($('cfgEnabled').value),
+      power_save: Number($('cfgPowerSave').value),
+      power_save_pct: Number($('cfgPowerPct').value),
+      power_save_bright: Number($('cfgPowerBright').value),
+      power_save_clock_sec: Number($('cfgPowerClock').value)
     };
     const r = await fetch(BASE + 'api/config', {
       method:'POST', headers:{'Content-Type':'application/json'},
