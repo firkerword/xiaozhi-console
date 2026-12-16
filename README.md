@@ -1,40 +1,60 @@
 # 小智控制台（Xiaozhi Console）
 
-Home Assistant Add-on 仓库：**小智控制台（待机时钟 + Panel 二合一）**。
+## 源码来源
 
-侧边栏只有一个「小智控制台」面板，顶部两个标签切换：
+本项目从 [firkerword/xiaozhi-zhiban](https://github.com/firkerword/xiaozhi-zhiban) 的 `panel` / `xclock-hub` 拆分而来，语音助手部分基于 [moyu929/xiaozhi-zhiban](https://github.com/moyu929/xiaozhi-zhiban) 开发版，思路参考 [78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32)。
 
-- **待机时钟**：设备状态监控、9 款时钟风格切换、时间参数设置（`IDLE_SEC` / `CLOCK_SEC` / `VOICE_END_SEC` / `HOME_LONGPRESS_MS`）、低电量省电设置（阈值/背光/显示时长）、家庭留言（文字发送到设备全屏显示）、MQTT 自动发现、天气/家居表盘数据。
-- **控制面板 Panel**：无线连接设备 `xwebd`（默认 `:8080`），提供设备状态、配置、文件、日志、进程、插件、固件/助手热更新等管理功能。
-- **MCP 服务**（默认 `:8095`，`/mcp`、`/sse`）：供小智语音助手查询天气、控制 HA 设备、切换待机时钟风格和调整时钟设置。
+## 功能说明
 
-> 设备端固件（`sair` / `xwebd` / `xclock`）与编译源码位于主仓库：[xiaozhi-zhiban](https://github.com/firkerword/xiaozhi-zhiban)。
+Home Assistant Add-on 仓库，安装后侧边栏提供一个「小智控制台」面板，包含：
 
-## 安装
+- **待机时钟**：设备状态、9 款时钟风格切换、时间参数、低电量省电设置、家庭留言、MQTT 自动发现、天气/家居表盘数据。
+- **控制面板 Panel**：无线连接设备 `xwebd`，管理状态、配置、文件、日志、进程、插件及升级等。
+- **MCP 服务**（`:8095`，`/mcp`、`/sse`）：供小智语音查询天气、控制 Home Assistant、切换时钟风格和调整时钟设置。
 
-1. Home Assistant → **设置** → **加载项** → **加载项商店**
-2. 右上角 **⋮** → **仓库** → 添加：
+设备端固件和源码见主仓库 [firkerword/xiaozhi-zhiban](https://github.com/firkerword/xiaozhi-zhiban)。
+
+## 已知问题
+
+- 需要设备端运行 `xwebd` 和 `xclock` 并处于同一局域网。
+- 自动发现依赖广播/网段扫描，复杂网络环境建议手动填写设备地址。
+- MQTT 自动发现和天气/传感器数据需要正确配置 MQTT Broker 与 Home Assistant 实体。
+- 设备 `xwebd` 使用 HTTP 明文接口，建议仅在可信内网使用。
+- Home Assistant 版本差异可能导致面板或加载项日志格式略有不同。
+
+## 安装方法
+
+1. Home Assistant → **设置** → **加载项** → **加载项商店**。
+2. 右上角 **⋮** → **仓库**，添加：
    `https://github.com/firkerword/xiaozhi-console`
-3. 在商店中找到 **「小智控制台（待机时钟 + Panel）」**，安装并启动。
-4. 安装后侧边栏会出现「小智控制台」入口；如未出现，刷新页面或重启 Home Assistant。
+3. 在商店安装「小智控制台（待机时钟 + Panel）」并启动。
+4. 打开侧边栏「小智控制台」；如未出现，刷新页面或重启 Home Assistant。
+5. 在加载项配置中填写设备 `xclock` 地址、`xwebd` 地址及可选的 MQTT/Home Assistant 实体配置。
 
 ## 配置项
 
 | 配置项 | 说明 |
 |------|------|
-| `xclock_url` | 设备待机时钟 Web 地址，默认 `http://192.168.1.143:8090` |
-| `device_host` | 设备 IP 地址（用于连接设备 `xwebd`） |
-| `xwebd_port` | 设备 xwebd 端口，默认 `8080` |
+| `xclock_url` | 设备待机时钟 Web 地址 |
+| `device_host` | 设备 IP 地址（用于连接 `xwebd`） |
+| `xwebd_port` | 设备 `xwebd` 端口，默认 `8080` |
 | `auto_discover` / `scan_subnet` | 自动发现设备与扫描网段 |
 | `poll_sec` | 状态轮询间隔（秒） |
-| `mqtt_host` / `mqtt_port` / `mqtt_user` / `mqtt_pass` | MQTT Broker 配置，用于自动发现 |
+| `mqtt_host` / `mqtt_port` / `mqtt_user` / `mqtt_pass` | MQTT Broker 配置 |
 | `ha_weather_entity` / `ha_sensors` | 天气实体与传感器实体列表 |
 
-## 网络端口
+## 更新记录
 
-- `8091/tcp`：加载项 Ingress 面板（HA 侧边栏访问）
-- `8095/tcp`：MCP 服务端口
+### 1.0.10
 
-## 日志
+- 增加低电量省电参数设置（阈值、背光、显示时长）。
+- 完善家庭留言桥接与单页布局，隐藏 Panel 内重复的时钟风格卡片。
 
-可在 Home Assistant 加载项页面查看「小智控制台」日志。若遇到问题，请附上加载项日志与设备型号信息反馈。
+### 1.0.9
+
+- 合并待机时钟与控制面板为单页，进阶参数默认展开。
+- 监听超时默认值调整为 30 秒。
+
+### 1.0.8
+
+- 拆分独立仓库并整理 Home Assistant 加载项配置。
