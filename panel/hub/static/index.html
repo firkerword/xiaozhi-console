@@ -167,6 +167,25 @@ body{min-height:100vh;background:
     </div>
   </div>
 
+  <div class="clock-settings">
+    <div class="section-head">
+      <h2>家庭留言</h2>
+      <span>走家里局域网 / HA 桥接，发送文字到设备屏幕全屏显示</span>
+    </div>
+    <div class="cfg-grid">
+      <label class="cfg-field">留言内容
+        <input id="msgText" type="text" maxlength="120" placeholder="输入要发送给设备的留言">
+      </label>
+      <label class="cfg-field">署名（可选）
+        <input id="msgFrom" type="text" maxlength="16" placeholder="例如：爸爸">
+      </label>
+    </div>
+    <div class="cfg-actions">
+      <button class="btn primary" id="btnSendMsg" type="button">发送到设备</button>
+      <span class="sub">设备会全屏显示留言，轻触屏幕或 30 秒后自动关闭</span>
+    </div>
+  </div>
+
   <div class="section-head">
     <h2>风格切换</h2>
     <span id="styleCount">共 0 款</span>
@@ -369,6 +388,29 @@ async function saveClockConfig(){
   }
 }
 $('btnSaveCfg').onclick = saveClockConfig;
+
+async function sendFamilyMessage(){
+  if(busy) return;
+  const text = ($('msgText').value || '').trim();
+  const from = ($('msgFrom').value || '').trim();
+  if(!text){ toast('请输入留言内容'); return; }
+  busy = true; $('btnSendMsg').disabled = true;
+  try{
+    const r = await fetch(BASE + 'api/message', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({text: text, from: from})
+    });
+    const d = await r.json();
+    if(!r.ok || d.ok === false) throw new Error(d.error || '发送失败');
+    toast('留言已发送到设备');
+    $('msgText').value = '';
+  }catch(e){
+    toast('发送失败：' + e.message);
+  }finally{
+    busy = false; $('btnSendMsg').disabled = false;
+  }
+}
+$('btnSendMsg').onclick = sendFamilyMessage;
 
 async function scanDevices(){
   if(busy) return;

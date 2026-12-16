@@ -979,6 +979,18 @@ class HubHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json(502, {"ok": False, "error": str(e)})
             return
+        if path == "/api/message":
+            text = str(body.get("text") or "").strip()
+            from_ = str(body.get("from") or "").strip()
+            if not text:
+                self._json(400, {"ok": False, "error": "text required"})
+                return
+            try:
+                r = device_call("POST", "/api/message", {"text": text, "from": from_}, timeout=6.0)
+                self._json(200, r)
+            except Exception as e:
+                self._json(502, {"ok": False, "error": str(e)})
+            return
         if path == "/api/refresh":
             poll_once(fetch_styles=True)
             self._json(200, snapshot())
