@@ -32,12 +32,21 @@ Home Assistant Add-on 仓库，安装后侧边栏提供一个「小智控制台�
 
 ## 安装方法
 
-1. Home Assistant → **设置** → **加载项** → **加载项商店**。
-2. 右上角 **⋮** → **仓库**，添加：
+1. 确认设备端已安装并运行 `xwebd` 和 `xclock`，设备与 Home Assistant 在同一局域网。
+2. Home Assistant → **设置** → **加载项** → **加载项商店**。
+3. 右上角 **⋮** → **仓库**，添加仓库地址：
    `https://github.com/firkerword/xiaozhi-console`
-3. 在商店安装「小智控制台（待机时钟 + Panel）」并启动。
-4. 打开侧边栏「小智控制台」；如未出现，刷新页面或重启 Home Assistant。
-5. 在加载项配置中填写设备 `xclock` 地址、`xwebd` 地址及可选的 MQTT/Home Assistant 实体配置。
+4. 在加载项商店中找到「小智控制台（待机时钟 + Panel）」，点击安装并启动。
+5. 打开加载项「配置」页，填写设备信息：
+   - `xclock_url`：设备待机时钟地址，例如 `http://<设备IP>:8090`
+   - `device_host`：设备局域网 IP
+   - `xwebd_port`：设备 `xwebd` 端口，默认 `8080`
+   - `poll_sec`：状态轮询间隔（秒）
+   - 需要 MQTT 自动发现时填写 `mqtt_host`/`mqtt_port`/`mqtt_user`/`mqtt_pass`
+   - 需要天气/传感器数据时填写 `ha_weather_entity` 与 `ha_sensors`
+6. 保存配置并重启加载项；如启用 MQTT，确保 Home Assistant 的 MQTT 集成已配置。
+7. 打开 Home Assistant 侧边栏「小智控制台」；如果侧边栏没有入口，刷新页面或重启 Home Assistant。
+8. MCP 客户端可连接 `http://<加载项地址>:8095/mcp`（或 `/sse`）。
 
 ## 配置项
 
