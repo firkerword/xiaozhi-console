@@ -1154,13 +1154,15 @@
       panelApi('/api/xwebd/config'),
       panelApi('/api/xwebd/diag'),
       panelApi('/api/services'),
-      panelApi('/api/assistant/env')
+      panelApi('/api/assistant/env'),
+      panelApi('/api/wxbridge')
     ]);
     var ver = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var xcfg = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
     var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
     var svcs = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
     var aenv = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
+    var wx = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
     var diagHtml = (diag.items || []).map(function(it){
       return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || '') + '</b></li>';
     }).join('');
@@ -1181,7 +1183,8 @@
       svcRow('按键背光', 'key_backlight', !!(svcs.key_backlight && svcs.key_backlight.enabled), !!(svcs.key_backlight && svcs.key_backlight.enabled), true),
       svcRow('USB 存储卡', 'usb_lun', !!(svcs.usb_lun && svcs.usb_lun.enabled), !!(svcs.usb_lun && svcs.usb_lun.enabled), true),
       svcRow('音频预缓存', 'audio_precache', !!(svcs.audio_precache && svcs.audio_precache.enabled), !!(svcs.audio_precache && svcs.audio_precache.enabled), true),
-      svcRow('启动看门狗', 'boot_watchdog', !!(svcs.boot_watchdog && svcs.boot_watchdog.deployed), false, false, (svcs.boot_watchdog && svcs.boot_watchdog.running) ? '运行中' : '安全机制·受保护')
+      svcRow('启动看门狗', 'boot_watchdog', !!(svcs.boot_watchdog && svcs.boot_watchdog.deployed), false, false, (svcs.boot_watchdog && svcs.boot_watchdog.running) ? '运行中' : '安全机制·受保护'),
+      svcRow('微聊 MQTT 桥 (mqtt_handle)', 'wxbridge', !!(wx.enabled), !!(wx.enabled), true, '默认关闭')
     ].join('');
     sectionBody().innerHTML =
       '<div class="dev-two even">' +
@@ -1232,7 +1235,9 @@
           sw.checked = true;
           return;
         }
-        var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:key, action: on ? 'enable' : 'disable'}));
+        var r = (key === 'wxbridge')
+          ? await panelApi('/api/wxbridge', jsonOpts('POST', {enabled:on}))
+          : await panelApi('/api/services/toggle', jsonOpts('POST', {service:key, action: on ? 'enable' : 'disable'}));
         if(r.ok && r.data && !r.data.error){ toast((on ? '已开启 ' : '已关闭 ') + key); renderActive(); }
         else { sw.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
       });

@@ -326,6 +326,38 @@ def _api_status(handler, xwebd, body, query):
     return result
 
 
+WXBRIDGE_FLAG_PATH = "/var/upgrade/wxbridge.enabled"
+
+
+@_api_route("GET", "/api/wxbridge")
+@_requires_xwebd
+def _api_wxbridge_get(handler, xwebd, body, query):
+    r = xwebd._request("GET", "/api/files/download?path=" + url_quote(WXBRIDGE_FLAG_PATH, safe=""), timeout=5)
+    enabled = not (isinstance(r, dict) and r.get("error"))
+    return {"ok": True, "enabled": enabled}
+
+
+@_api_route("POST", "/api/wxbridge")
+@_requires_xwebd
+def _api_wxbridge_set(handler, xwebd, body, query):
+    body = body if isinstance(body, dict) else {}
+    enabled = bool(body.get("enabled"))
+    if enabled:
+        res = xwebd._request(
+            "POST", "/api/upload",
+            body=b"1\n",
+            headers={"Content-Type": "application/octet-stream", "X-Filename": "wxbridge.enabled"},
+            timeout=15,
+        )
+        if not res or res.get("error"):
+            return {"ok": False, "error": "????: %s" % (res or {}).get("error", "unknown")}, 502
+    else:
+        res = xwebd._request("DELETE", "/api/files/download?path=" + url_quote(WXBRIDGE_FLAG_PATH, safe=""), timeout=10)
+        if isinstance(res, dict) and res.get("error") and "not found" not in str(res.get("error")).lower() and "no such" not in str(res.get("error")).lower():
+            return {"ok": False, "error": "????: %s" % res.get("error")}, 502
+    return {"ok": True, "enabled": enabled}
+
+
 @_api_route("GET", "/api/services")
 @_requires_xwebd
 def _api_services(handler, xwebd, body, query):
