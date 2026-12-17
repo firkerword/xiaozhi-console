@@ -269,6 +269,8 @@
           { id: 'karen', name: '凯伦像素眼', desc: '18 种情绪像素眼' },
           { id: 'oled', name: 'OLED 灵动大眼', desc: '18 种情绪平滑矢量大眼' }
         ];
+        packs = packs.filter(function(pk){ return pk.id === '' || styleList.indexOf(pk.id) >= 0; });
+        styleList.forEach(function(sid){ if(sid && !packs.some(function(pk){ return pk.id === sid; })) packs.push({ id: sid, name: sid, desc: sid }); });
         var packHtml = packs.map(function(pk){
           var has = pk.id === '' || styleList.indexOf(pk.id) >= 0;
           var on = curStyle === pk.id;
