@@ -637,48 +637,64 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
                 rel_m = plugin.get("manifest")
                 mf = json.loads(_repo_http_get(rel_m, timeout=15).decode("utf-8")) if rel_m else {}
             style_id = mf.get("style_id") or plugin.get("style_id") or "karen"
-            style_root = mf.get("style_root") or ("eyes/" + style_id)
-            files = mf.get("files") or []
-            if not files:
-                return {"ok": False, "error": "manifest 缺少表情包文件列表"}, 400
+            styles = mf.get("styles") if isinstance(mf.get("styles"), list) else []
+            if not styles:
+                styles = [{"id": style_id, "files": mf.get("files") or []}]
             uploaded = 0
+            files_total = 0
             errors = []
-            for f in files:
-                rel_f = f.get("path")
-                target = f.get("target") or rel_f
-                repo_rel = rel_f if (rel_f or "").startswith(pid + "/") else (pid + "/" + rel_f)
-                try:
-                    blob = _repo_http_get(repo_rel, timeout=20)
-                except Exception as e:
-                    errors.append("%s 下载失败: %s" % (target, e))
-                    if len(errors) >= 3:
-                        break
+            uploaded_styles = []
+            for st in styles:
+                sid = st.get("id") or style_id
+                sroot = st.get("root") or ("eyes/" + sid)
+                files = st.get("files") or []
+                if not files:
                     continue
-                up = _xwebd_upload_plugin_file(xwebd, style_root + "/" + target, blob, timeout=60)
+                files_total += len(files)
+                for f in files:
+                    rel_f = f.get("path")
+                    target = f.get("target") or rel_f
+                    repo_rel = rel_f if (rel_f or "").startswith(pid + "/") else (pid + "/" + rel_f)
+                    try:
+                        blob = _repo_http_get(repo_rel, timeout=20)
+                    except Exception as e:
+                        errors.append("%s/%s 下载失败: %s" % (sid, target, e))
+                        if len(errors) >= 3:
+                            break
+                        continue
+                    up = _xwebd_upload_plugin_file(xwebd, sroot + "/" + target, blob, timeout=60)
+                    if not up or up.get("error"):
+                        errors.append("%s/%s 上传失败: %s" % (sid, target, (up or {}).get("error", "unknown")))
+                        if len(errors) >= 3:
+                            break
+                    else:
+                        uploaded += 1
+                if errors and len(errors) >= 3:
+                    break
+                list_text = "\n".join(str(f.get("target") or f.get("path")) for f in files) + "\n"
+                up = _xwebd_upload_plugin_file(xwebd, sroot + "/files.list",
+                                               list_text.encode("utf-8"), timeout=30)
                 if not up or up.get("error"):
-                    errors.append("%s 上传失败: %s" % (target, (up or {}).get("error", "unknown")))
-                    if len(errors) >= 3:
-                        break
+                    errors.append("%s/files.list 写入失败: %s" % (sid, (up or {}).get("error", "unknown")))
                 else:
-                    uploaded += 1
+                    uploaded_styles.append(sid)
             if errors:
                 return {
                     "ok": False,
-                    "error": "表情包文件写入失败（设备需已存在 /var/upgrade/%s 目录）: %s" % (style_root, "; ".join(errors[:3])),
+                    "error": "表情包文件写入失败: %s" % "; ".join(errors[:3]),
                     "uploaded": uploaded,
                 }, 502
-            list_text = "\n".join(str(f.get("target") or f.get("path")) for f in files) + "\n"
-            up = _xwebd_upload_plugin_file(xwebd, style_root + "/files.list",
-                                           list_text.encode("utf-8"), timeout=30)
-            if not up or up.get("error"):
-                return {"ok": False, "error": "写入 files.list 失败: %s" % (up or {}).get("error", "unknown")}, 502
+            if not uploaded_styles:
+                return {"ok": False, "error": "manifest 缺少表情包文件列表"}, 400
+            apply_style = style_id if style_id in uploaded_styles else uploaded_styles[0]
             apply_r = xwebd._request("POST", "/api/plugin/eyes/apply",
-                                     data={"style": style_id}, timeout=30)
+                                     data={"style": apply_style}, timeout=30)
             if not apply_r or apply_r.get("error"):
                 return {"ok": False, "error": "应用表情包失败: %s" % (apply_r or {}).get("error", "unknown")}, 502
             return {
                 "ok": True, "id": pid, "name": plugin_name, "type": ptype,
-                "style": style_id, "files": uploaded + 1, "apply": apply_r,
+                "style": apply_style, "styles": uploaded_styles,
+                "files": uploaded + len(uploaded_styles), "apply": apply_r,
             }
 
         if ptype == "sticker_pack":

@@ -10,7 +10,9 @@
     filesPath: '/var/upgrade',
     logsSource: '1',
     repoCache: null,
-    eyes: null
+    eyes: null,
+    demoTimer: null,
+    demoBusy: false
   };
 
   var PLUGIN_META = {
@@ -21,7 +23,7 @@
     procs: { cn: '进程管理', desc: '设备进程清单查看与启停控制' },
     usb: { cn: 'USB 模式', desc: 'USB 存储模式查询与重选' },
     wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
-    eyes: { cn: '凯伦像素眼', desc: '凯伦风像素眼 SWF 风格包管理，支持应用/恢复原厂动画' }
+    eyes: { cn: '像素眼表情包', desc: '凯伦像素眼 + 经典 emo 表情包融合管理，支持在原厂/凯伦/emo 之间切换' }
   };
 
   function panelApi(path, opts){
@@ -106,17 +108,23 @@
     return false;
   }
 
+  function stopDemoTimer(){
+    if(state.demoTimer){ clearInterval(state.demoTimer); state.demoTimer = null; }
+  }
   async function activate(name){
     if(!name || name === 'overview'){
+      stopDemoTimer();
       await ensureConnected(false);
       await renderOverviewPanel();
       return;
     }
+    if(name !== 'plugins') stopDemoTimer();
     state.active = name;
     await ensureConnected(false);
     await renderActive();
   }
   async function overview(){
+    stopDemoTimer();
     await ensureConnected(false);
     await renderOverviewPanel();
   }
@@ -222,6 +230,7 @@
 
   /* ==================== 插件与表情包 ==================== */
   async function renderPlugins(forceRepo){
+    stopDemoTimer();
     var rs = await Promise.all([
       panelApi('/api/plugins'),
       panelApi('/api/plugins/repo' + (forceRepo ? '?refresh=1' : '')),
@@ -230,8 +239,7 @@
       panelApi('/api/backlight'),
       panelApi('/api/plugin/wakecfg/config'),
       panelApi('/api/plugin/battery/status'),
-      panelApi('/api/plugin/battery/config'),
-      panelApi('/api/files?path=' + encodeURIComponent('/var/upgrade/stickers/emo'))
+      panelApi('/api/plugin/battery/config')
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
@@ -243,32 +251,36 @@
     var wake = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
     var batt = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
     var bcfg = (rs[7].data && !rs[7].data.error) ? rs[7].data : {};
-    var emoFiles = (rs[8].data && rs[8].data.files) ? rs[8].data.files : [];
-    var emoInstalled = emoFiles.some(function(f){ return f && f.name === 'files.list'; }) && emoFiles.length >= 19;
-    var emoActive = emoFiles.some(function(f){ return f && f.name === 'active.conf'; });
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
     var installedView = installed.slice();
-    if(emoInstalled) installedView.push({name:'stickers-emo', emoResource:true, online:true, pid:0, mem_kb:0});
 
     var installedHtml = installedView.length ? '<div class="plugin-grid">' + installedView.map(function(p){
-      if(p.emoResource){
-        return '<div class="plugin-card installed-yes"><h3>经典 emo 表情包 <span class="pid">stickers-emo</span> ' + pill(emoActive ? '已应用' : '已安装','ok') + '</h3>' +
-          '<div class="plugin-meta">表情包资源包 · 18 张 PNG 表情，已安装到 /var/upgrade/stickers/emo</div>' +
-          '<div class="plugin-tags"><span class="pill muted">v1.0.0</span><span class="pill muted">18 张表情</span><span class="pill muted">' + (emoActive ? '当前使用中' : '未应用') + '</span></div>' +
-          '<div class="plugin-actions"><button class="btn sm primary" data-emo-apply="1" type="button">' + (emoActive ? '重新应用' : '应用表情包') + '</button><button class="btn sm danger" data-emo-remove="1" type="button">卸载</button></div></div>';
-      }
       var meta = PLUGIN_META[p.name] || { cn: p.name, desc: '设备插件' };
       var statusPill = p.disabled ? pill('已停用','bad') : (p.online ? pill('运行中','ok') : pill('离线','warn'));
       var extra = '';
       if(p.name === 'eyes' && eyes){
-        extra = '<div class="plugin-detail">当前风格：<b>' + esc(eyes.style || '原厂') + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
-          (eyes.merged ? ' · 目录合并生效' : '') + '<br>可用风格：' + esc((eyes.styles || []).join(', ') || '无') + '</div>' +
-          '<div class="plugin-actions">' +
-            '<button class="btn sm primary" data-eyes-apply="karen" type="button">应用凯伦风格</button>' +
-            '<button class="btn sm" data-eyes-reset="1" type="button">恢复原厂动画</button>' +
-          '</div>';
+        var curStyle = eyes.style || '';
+        var styleList = Array.isArray(eyes.styles) ? eyes.styles : [];
+        var packs = [
+          { id: '', name: '原厂动画', desc: '系统默认表情' },
+          { id: 'karen', name: '凯伦像素眼', desc: '9×10 像素眼' },
+          { id: 'emo', name: '经典 emo', desc: '经典像素表情' }
+        ];
+        var packHtml = packs.map(function(pk){
+          var has = pk.id === '' || styleList.indexOf(pk.id) >= 0;
+          var on = curStyle === pk.id;
+          var btn = pk.id === ''
+            ? '<button class="btn sm' + (on ? '' : ' primary') + '" data-eyes-reset="1" type="button"' + (on ? ' disabled' : '') + '>' + (on ? '使用中' : '切换') + '</button>'
+            : '<button class="btn sm' + (on ? '' : ' primary') + '" data-eyes-apply="' + pk.id + '" type="button"' + (on || !has ? ' disabled' : '') + '>' + (on ? '使用中' : (has ? '切换' : '未安装')) + '</button>';
+          return '<div style="background:rgba(6,11,21,.55);border:1px solid ' + (on ? 'var(--accent)' : 'var(--line2, rgba(255,255,255,.12))') + ';border-radius:10px;padding:8px;min-width:0">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '</div>' +
+            '<div class="hint" style="margin-bottom:6px">' + esc(pk.desc) + '</div>' + btn + '</div>';
+        }).join('');
+        extra = '<div class="plugin-detail">当前风格：<b>' + esc(curStyle === 'karen' ? '凯伦像素眼' : (curStyle === 'emo' ? '经典 emo 表情包' : '原厂动画')) + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
+          (eyes.merged ? ' · 目录合并生效' : '') + '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0">' + packHtml + '</div>';
       }
       if(p.name === 'lights'){
         var blRaw = Number(bl.brightness != null ? bl.brightness : 400);
@@ -308,8 +320,12 @@
       }
       var extraBtns = '';
       if(p.name === 'demo'){
-        extraBtns += '<button class="btn sm primary" data-demo-test="1" type="button">测试</button>';
-        extra += '<div class="plugin-detail plugin-settings" id="demoTestPanel"><div class="plugin-set-row" style="justify-content:space-between"><span>测试情况</span><b id="demoTestState" style="color:var(--dim);font-weight:700">未测试</b></div><pre class="inline-test-pre" id="demoTestBody">点击「测试」按钮，结果将在此实时显示</pre></div>';
+        extraBtns += '<button class="btn sm primary" data-demo-test="1" type="button">立即刷新</button>';
+        extra += '<div class="plugin-detail plugin-settings" id="demoTestPanel">' +
+          '<div class="plugin-set-row" style="justify-content:space-between"><span>自动刷新</span><b id="demoTestState" style="color:var(--dim)">等待测试…</b></div>' +
+          '<div class="plugin-set-row"><span>网关通信 / ping</span><b id="demoTestPing" style="color:var(--dim)">--</b></div>' +
+          '<div class="plugin-set-row"><span>请求回显 / echo</span><b id="demoTestEcho" style="color:var(--dim)">--</b></div>' +
+          '<div class="hint" id="demoTestTime" style="text-align:right">每 3 秒自动刷新</div></div>';
       }
       if(p.name === 'files') extraBtns += '<button class="btn sm primary" data-open-tab="files" type="button">进入</button>';
       if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
@@ -333,7 +349,7 @@
     if(repo && repo.plugins && repo.plugins.length){
       repoHtml = '<div class="plugin-grid">' + repo.plugins.map(function(p){
         var mf = p.manifest || {};
-        var isInstalled = p.type === 'sticker_pack' ? emoInstalled : !!(installedMap[p.plugin_name || p.id]);
+        var isInstalled = !!(installedMap[p.plugin_name || p.id]);
         var typeLabel = p.type === 'eyes_style' ? '表情包风格包' : (p.type === 'sticker_pack' ? '表情包资源包' : 'xwplug 插件');
         var tags = ['v' + (p.version || '--'), typeLabel];
         if(p.files_count) tags.push(p.files_count + (p.type === 'sticker_pack' ? ' 张表情' : ' 个动画'));
@@ -383,7 +399,7 @@
         '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint">' +
           esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
         '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
-        '<div class="dev-banner info">表情包风格包与 xwplug 插件统一在这里安装/更新；凯伦像素眼（含 2 组表情预览）与独立「经典 emo 表情包」均可安装；已装插件卡片内保留灯控、唤醒词等设置。</div>' +
+        '<div class="dev-banner info">插件统一在这里安装/更新；融合表情包（凯伦像素眼 + 经典 emo）未安装时只显示一个卡片，安装后在已安装卡片内提供「原厂动画 / 凯伦像素眼 / 经典 emo」三个表情包随时切换。</div>' +
         repoHtml +
       '</div>';
 
@@ -413,38 +429,21 @@
     body.querySelectorAll('[data-eyes-apply]').forEach(function(btn){
       btn.addEventListener('click', async function(){
         var style = btn.getAttribute('data-eyes-apply');
-        busyBtn(btn, true, '应用中…');
+        busyBtn(btn, true, '切换中…');
         var r = await panelApi('/api/plugin/eyes/apply', jsonOpts('POST', {style:style}));
-        busyBtn(btn, false, '应用凯伦风格');
-        if(r.ok && !r.data.error && r.data.ok !== false){ toast('已应用像素眼风格：' + (r.data.style || style)); renderActive(); }
-        else toast('应用失败：' + ((r.data && r.data.error) || '未知错误'));
+        busyBtn(btn, false, '切换');
+        if(r.ok && !r.data.error && r.data.ok !== false){ toast('已切换表情包：' + (style === 'emo' ? '经典 emo' : '凯伦像素眼')); renderActive(); }
+        else toast('切换失败：' + ((r.data && r.data.error) || '未知错误'));
       });
     });
     body.querySelectorAll('[data-eyes-reset]').forEach(function(btn){
       btn.addEventListener('click', async function(){
-        if(!confirm('确定恢复原厂动画？将卸载当前像素眼风格挂载。')) return;
+        if(!confirm('确定恢复原厂动画？将卸载当前表情包挂载。')) return;
         busyBtn(btn, true, '恢复中…');
         var r = await panelApi('/api/plugin/eyes/reset', jsonOpts('POST', {}));
         busyBtn(btn, false, '恢复原厂动画');
         if(r.ok && !r.data.error && r.data.ok !== false){ toast('已恢复原厂动画'); renderActive(); }
         else toast('恢复失败：' + ((r.data && r.data.error) || '未知错误'));
-      });
-    });
-    body.querySelectorAll('[data-emo-apply]').forEach(function(btn){
-      btn.addEventListener('click', async function(){
-        busyBtn(btn, true, '应用中…');
-        var r = await panelApi('/api/stickers/apply', jsonOpts('POST', {pack:'emo'}));
-        if(r.ok && r.data && r.data.ok){ toast('已应用经典 emo 表情包'); renderPlugins(false); }
-        else { busyBtn(btn, false, '应用表情包'); toast('应用失败：' + ((r.data && r.data.error) || '未知错误')); }
-      });
-    });
-    body.querySelectorAll('[data-emo-remove]').forEach(function(btn){
-      btn.addEventListener('click', async function(){
-        if(!confirm('确定卸载经典 emo 表情包？将删除 /var/upgrade/stickers/emo 下的表情文件。')) return;
-        busyBtn(btn, true, '卸载中…');
-        var r = await panelApi('/api/stickers/remove', jsonOpts('POST', {pack:'emo'}));
-        if(r.ok && r.data && r.data.ok){ toast('已卸载经典 emo 表情包'); renderPlugins(false); }
-        else { busyBtn(btn, false, '卸载'); toast('卸载失败：' + ((r.data && r.data.error) || '未知错误')); }
       });
     });
     body.querySelectorAll('[data-open-tab]').forEach(function(btn){
@@ -454,47 +453,47 @@
         if(tb) tb.click();
       });
     });
+    async function runDemoTest(btn){
+      if(state.demoBusy) return;
+      if(!$('demoTestPanel')) return;
+      state.demoBusy = true;
+      if(btn) busyBtn(btn, true, '刷新中…');
+      var stEl = $('demoTestState'), pingEl = $('demoTestPing'), echoEl = $('demoTestEcho'), timeEl = $('demoTestTime');
+      function setResult(el, ok, ms){
+        if(!el) return;
+        el.textContent = ok ? ('通过 · ' + ms + ' ms') : '失败';
+        el.style.color = ok ? 'var(--ok)' : 'var(--bad)';
+      }
+      if(stEl){ stEl.textContent = '测试中…'; stEl.style.color = 'var(--accent)'; }
+      var pass = true;
+      try{
+        var t0 = Date.now();
+        var rp = await panelApi('/api/plugin/demo/ping');
+        if(!rp.ok || !rp.data || rp.data.ok !== true) throw new Error('ping 失败');
+        setResult(pingEl, true, Date.now() - t0);
+      }catch(e){ pass = false; setResult(pingEl, false, 0); }
+      try{
+        var t1 = Date.now();
+        var re = await panelApi('/api/plugin/demo/echo', jsonOpts('POST', {msg:'hello', source:'test'}));
+        if(!re.ok || !re.data || re.data.error) throw new Error('echo 失败');
+        setResult(echoEl, true, Date.now() - t1);
+      }catch(e){ pass = false; setResult(echoEl, false, 0); }
+      if(stEl){ stEl.textContent = pass ? '通过' : '失败'; stEl.style.color = pass ? 'var(--ok)' : 'var(--bad)'; }
+      if(timeEl) timeEl.textContent = '最近刷新 ' + new Date().toLocaleTimeString();
+      state.demoBusy = false;
+      if(btn) busyBtn(btn, false, '立即刷新');
+    }
     body.querySelectorAll('[data-demo-test]').forEach(function(btn){
-      btn.addEventListener('click', async function(){
-        busyBtn(btn, true, '测试中…');
-        var lines = ['测试时间: ' + new Date().toLocaleString()];
-        function paint(state, color){
-          var st = $('demoTestState'), pb = $('demoTestBody');
-          if(st){ st.textContent = state; st.style.color = color || 'var(--dim)'; }
-          if(pb) pb.textContent = lines.join('\n');
-        }
-        paint('测试中…', 'var(--accent)');
-        lines.push('');
-        lines.push('> GET /api/plugin/demo/ping');
-        paint('测试中…', 'var(--accent)');
-        await new Promise(function(res){ setTimeout(res, 120); });
-        try{
-          var t0 = Date.now();
-          var ping = await panelApi('/api/plugin/demo/ping');
-          var t1 = Date.now();
-          if(!ping.ok || !ping.data || ping.data.ok !== true) throw new Error((ping.data && ping.data.error) || 'ping 返回异常');
-          lines.push('  (' + (t1 - t0) + ' ms) 返回: ' + JSON.stringify(ping.data));
-          lines.push('');
-          lines.push('> POST /api/plugin/demo/echo');
-          paint('测试中…', 'var(--accent)');
-          await new Promise(function(res){ setTimeout(res, 120); });
-          var echo = await panelApi('/api/plugin/demo/echo', jsonOpts('POST', {msg:'hello', source:'test'}));
-          var t2 = Date.now();
-          if(!echo.ok || !echo.data || echo.data.error) throw new Error((echo.data && echo.data.error) || 'echo 返回异常');
-          lines.push('  (' + (t2 - t1) + ' ms) 返回: ' + JSON.stringify(echo.data));
-          lines.push('');
-          lines.push('测试结果: 通过');
-          paint('通过', 'var(--ok)');
-          toast('框架演示测试通过');
-        }catch(e){
-          lines.push('');
-          lines.push('测试结果: 失败 - ' + e.message);
-          paint('失败', 'var(--bad)');
-          toast('测试失败：' + e.message);
-        }
-        busyBtn(btn, false, '测试');
-      });
+      btn.addEventListener('click', function(){ runDemoTest(btn); });
     });
+    if($('demoTestPanel')){
+      runDemoTest(null);
+      state.demoTimer = setInterval(function(){
+        if(document.hidden) return;
+        if(window.XZCore && window.XZCore.getActiveTab && window.XZCore.getActiveTab() !== 'plugins') return;
+        runDemoTest(null);
+      }, 3000);
+    }
     var blSl = $('plgBlSlider'), blOut = $('plgBlOut');
     if(blSl){
       blSl.addEventListener('input', function(){ if(blOut) blOut.textContent = blSl.value + '%'; });
@@ -614,9 +613,14 @@
           '<div class="dev-line"><span>状态</span><b>' + esc(st.state || '--') + '</b></div>' +
           '<div class="dev-line"><span>PID</span><b>' + esc(st.pid || '--') + '</b></div>' +
           '<div class="dev-line"><span>官方会话服务</span><b>' + esc(cfg.ws_url || st.ws_url || '--') + '</b></div>' +
+          '<div class="dev-line"><span>激活状态</span><b>' + (st.activated ? '已激活' : '待激活') + '</b></div>' +
+          '<div class="dev-line"><span>激活码</span><b id="devAsstActCode">' + esc(st.activation_code || (st.activated ? '已激活' : '未获取')) + '</b></div>' +
+          (!st.activated ? '<div class="dev-banner info" style="margin-top:10px">首次配置连接：请在小智平台绑定设备，激活码 <b>' + esc(st.activation_code || '未获取') + '</b></div>' : '') +
           '<div class="inline-actions" style="margin-top:12px">' +
             '<button class="btn sm" id="devAsstWake" type="button">唤醒助手</button>' +
             '<button class="btn sm" id="devAsstAbort" type="button">中止对话</button>' +
+            '<button class="btn sm" id="devAsstCopyAct" type="button">复制激活码</button>' +
+            '<button class="btn sm" id="devAsstActivate" type="button">' + (st.activated ? '刷新激活状态' : '获取激活码') + '</button>' +
             '<button class="btn sm ghost" id="devAsstRefresh" type="button">刷新</button>' +
           '</div>' +
         '</div>' +
@@ -678,6 +682,27 @@
     var volEl = $('devAsstVolume'), volOut = $('devAsstVolumeOut');
     if(volEl && volOut) volEl.addEventListener('input', function(){ volOut.textContent = volEl.value + '%'; });
     bind('devAsstRefresh', function(){ renderActive(); });
+    bind('devAsstCopyAct', function(){
+      var txt = ($('devAsstActCode') || {}).textContent || '';
+      if(!txt || txt === '未获取' || txt === '已激活'){ toast('暂无激活码可复制'); return; }
+      try{
+        if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt); toast('激活码已复制'); return; }
+      }catch(e){}
+      var ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand('copy'); toast('激活码已复制'); }catch(e){ toast('复制失败'); }
+      document.body.removeChild(ta);
+    });
+    bind('devAsstActivate', async function(){
+      var r = await panelApi('/api/assistant/activate', jsonOpts('POST', {}));
+      if(r.ok && r.data && !r.data.error){
+        toast('已发送获取激活信息指令');
+        await new Promise(function(res){ setTimeout(res, 1600); });
+        renderActive();
+      }else{
+        toast('操作失败：' + ((r.data && r.data.error) || '未知错误'));
+      }
+    });
     bind('devAsstWake', async function(){
       var r = await panelApi('/api/assistant/wakeup', jsonOpts('POST', {}));
       if(r.ok && !r.data.error) toast('已发送唤醒指令'); else toast('唤醒失败：' + ((r.data && r.data.error) || '未知错误'));

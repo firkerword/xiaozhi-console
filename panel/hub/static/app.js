@@ -547,6 +547,29 @@
   $('btnWxSendVoice').addEventListener('click', wxSendVoice);
   $('btnWxClear').addEventListener('click', wxClearAll);
 
+  /* ---------- 首次连接配置：小智助手激活信息 ---------- */
+  var _asstInfoTs = 0, _asstInfoBusy = false;
+  async function loadAssistantInfo(){
+    if(_asstInfoBusy) return;
+    var now = Date.now();
+    if(now - _asstInfoTs < 8000) return;
+    _asstInfoTs = now; _asstInfoBusy = true;
+    try{
+      var r = await api('panel/api/assistant/status');
+      var st = (r.ok && r.data && !r.data.error) ? r.data : {};
+      if($('infoAsstState')){
+        if(st.installed === false) $('infoAsstState').innerHTML = pill('未安装','warn');
+        else if(st.running) $('infoAsstState').innerHTML = pill('运行中','ok');
+        else $('infoAsstState').innerHTML = pill(st.installed ? '未运行' : '未安装','warn');
+      }
+      if($('infoActCode')){
+        $('infoActCode').textContent = st.activation_code || (st.activated ? '已激活' : (st.running ? '未获取' : '--'));
+        $('infoActCode').title = st.activated ? '已激活' : '首次连接请在小智平台绑定此激活码';
+      }
+      if($('infoWsUrl')) $('infoWsUrl').textContent = st.ws_url || '--';
+    }catch(e){}finally{ _asstInfoBusy = false; }
+  }
+
   /* ---------- 扫描 / 刷新 / 顶栏按钮 ---------- */
   async function fetchHub(){
     try{
@@ -558,6 +581,7 @@
       $('liveDot').classList.remove('on');
       $('brandSub').textContent = '无法连接控制中心服务：' + e.message;
     }
+    loadAssistantInfo();
   }
   async function scanDevices(){
     if(busy) return;
@@ -583,11 +607,13 @@
   }
 
   $('btnRefresh').addEventListener('click', function(){
+    _asstInfoTs = 0;
     fetchHub();
     if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
     toast('已刷新');
   });
   $('btnRefreshTop').addEventListener('click', function(){
+    _asstInfoTs = 0;
     fetchHub();
     if(activeTab === 'wechat') wxRefresh(true);
     if(activeTab === 'clock') loadClockBrightness();
