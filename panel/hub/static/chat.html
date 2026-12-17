@@ -164,9 +164,9 @@
 <script>
 function appBase(){
   let p = location.pathname || '/';
-  if (p.endsWith('/chat')) p = p.slice(0, -5);
-  else if (p.endsWith('/chat/')) p = p.slice(0, -6);
-  else if (p.endsWith('/chat.html')) p = p.slice(0, -10);
+  if (p.endsWith('/chat')) p = p.slice(0, -4);
+  else if (p.endsWith('/chat/')) p = p.slice(0, -5);
+  else if (p.endsWith('/chat.html')) p = p.slice(0, -9);
   if (!p.endsWith('/')) p = p.slice(0, p.lastIndexOf('/') + 1);
   return p;
 }
