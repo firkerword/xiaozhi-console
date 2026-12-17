@@ -191,6 +191,16 @@
             </div>
           </div>
         </div>
+        <div style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
+          <div class="card-head" style="margin-bottom:8px">
+            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">屏幕亮度</h3>
+            <span class="hint" id="cfgBrightnessHint">拖动滑块调节设备背光（1–100%）</span>
+          </div>
+          <div class="dev-range">
+            <input id="cfgBrightness" type="range" min="1" max="100" step="1" value="44">
+            <output id="cfgBrightnessOut">--%</output>
+          </div>
+        </div>
         <div class="cfg-actions">
           <button class="btn primary" id="btnSaveCfg" type="submit">保存设置</button>
           <span class="sub" id="cfgHint">修改后点击保存，设备立即生效</span>
@@ -270,7 +280,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=1"></script>
-<script src="app.js?v=2"></script>
+<script src="device.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

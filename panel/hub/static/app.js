@@ -74,6 +74,7 @@
       wxRefresh(true);
     }else if(name === 'clock'){
       renderClockStyles();
+      loadClockBrightness();
     }
     window.scrollTo({top:0, behavior:'auto'});
   }
@@ -252,6 +253,43 @@
         $('cfgHint').textContent = '有未保存的修改';
       });
     });
+
+  async function loadClockBrightness(){
+    try{
+      var r = await api('panel/api/backlight');
+      var d = r.data || {};
+      if(r.ok && !d.error && d.brightness != null){
+        var b = Number(d.brightness);
+        var pct = Math.max(1, Math.min(100, Math.round(b / 9)));
+        var sl = $('cfgBrightness'), out = $('cfgBrightnessOut');
+        if(sl) sl.value = pct;
+        if(out) out.textContent = pct + '%';
+      }
+    }catch(e){}
+  }
+  (function initClockBrightness(){
+    var sl = $('cfgBrightness'), out = $('cfgBrightnessOut');
+    if(!sl) return;
+    sl.addEventListener('input', function(){ if(out) out.textContent = sl.value + '%'; });
+    sl.addEventListener('change', async function(){
+      var pct = Math.max(1, Math.min(100, Number(sl.value) || 1));
+      var brightness = Math.max(10, Math.min(900, Math.round(pct * 9)));
+      try{
+        var r = await api('panel/api/backlight', {
+          method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({brightness: brightness})
+        });
+        var d = r.data || {};
+        if(r.ok && !d.error){
+          var real = d.brightness != null ? Number(d.brightness) : brightness;
+          var shown = Math.max(1, Math.min(100, Math.round(real / 9)));
+          sl.value = shown; if(out) out.textContent = shown + '%';
+          toast('屏幕亮度已调整为 ' + shown + '%');
+        }else{
+          toast('亮度调整失败：' + (d.error || '未知错误'));
+        }
+      }catch(e){ toast('亮度调整失败：' + e.message); }
+    });
+  })();
 
   async function saveClockConfig(ev){
     if(ev) ev.preventDefault();
@@ -518,6 +556,7 @@
   $('btnRefreshTop').addEventListener('click', function(){
     fetchHub();
     if(activeTab === 'wechat') wxRefresh(true);
+    if(activeTab === 'clock') loadClockBrightness();
     if(activeTab === 'overview' && window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
     if(DEVICE_TABS.indexOf(activeTab) >= 0 && window.XZDevice && window.XZDevice.refreshActive) window.XZDevice.refreshActive();
     toast('已刷新');

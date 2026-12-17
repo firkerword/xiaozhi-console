@@ -371,15 +371,37 @@
     var rs = await Promise.all([
       panelApi('/api/assistant/status'),
       panelApi('/api/assistant/config'),
-      panelApi('/api/plugin/wakecfg/config')
+      panelApi('/api/plugin/wakecfg/config'),
+      panelApi('/api/services')
     ]);
     var st = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var cfg = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
     var wake = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
+    var svcs = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
     var wakeOk = !!(wake && wake.available !== false && wake.main_word !== undefined);
     var listening = cfg.listening_mode || 'autostop';
+    var aec = cfg.aec_mode || 'local';
     var volume = (cfg.volume != null && cfg.volume >= 0) ? cfg.volume : 20;
-    var body = sectionBody();
+    var ul = cfg.use_limit || {};
+    var sched = ul.sched || {};
+    var daysMask = (sched.days != null ? sched.days : 127);
+    var dayNames = ['日','一','二','三','四','五','六'];
+    var dayHtml = dayNames.map(function(dn, idx){
+      return '<label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;color:var(--dim);font-size:12px">' +
+        '<input type="checkbox" class="dev-day" value="' + (1 << idx) + '"' + ((daysMask & (1 << idx)) ? ' checked' : '') + '>' + dn + '</label>';
+    }).join('');
+    var limitStat = '';
+    if(ul.enable){
+      var spent = Math.floor((ul.spent_sec || 0) / 60);
+      var remain = Math.max(0, Math.floor((ul.remain_sec || 0) / 60));
+      limitStat = '今日已用 ' + spent + ' 分钟 / 上限 ' + (ul.minutes || 0) + ' 分钟，剩余 ' + remain + ' 分钟';
+      if(ul.locked) limitStat += '（已达限锁定）';
+    }else{
+      limitStat = '今日已用 ' + Math.floor((ul.spent_sec || 0) / 60) + ' 分钟（限制未启用）';
+    }
+    var precacheOn = !!(svcs.audio_precache && svcs.audio_precache.enabled);
+    var mcpSet = !!(cfg.mcp_endpoint && String(cfg.mcp_endpoint).trim());
+    var body = $('devBody-assistant');
     body.innerHTML =
       '<div class="dev-two">' +
         '<div class="card dev-card">' +
@@ -387,7 +409,7 @@
           '<div class="dev-line"><span>版本</span><b>' + esc(st.version || '--') + '</b></div>' +
           '<div class="dev-line"><span>状态</span><b>' + esc(st.state || '--') + '</b></div>' +
           '<div class="dev-line"><span>PID</span><b>' + esc(st.pid || '--') + '</b></div>' +
-          '<div class="dev-line"><span>会话服务</span><b>' + esc(st.ws_url || '--') + '</b></div>' +
+          '<div class="dev-line"><span>官方会话服务</span><b>' + esc(cfg.ws_url || st.ws_url || '--') + '</b></div>' +
           '<div class="inline-actions" style="margin-top:12px">' +
             '<button class="btn sm" id="devAsstWake" type="button">唤醒助手</button>' +
             '<button class="btn sm" id="devAsstAbort" type="button">中止对话</button>' +
@@ -395,21 +417,46 @@
           '</div>' +
         '</div>' +
         '<div class="card dev-card">' +
-          '<div class="card-head"><h2>基础设置</h2><span class="hint">保存后立即写入设备配置</span></div>' +
+          '<div class="card-head"><h2>基础与聆听参数</h2><span class="hint">保存后写入设备配置</span></div>' +
           '<div class="dev-form-grid">' +
             '<label class="cfg-field">监听模式<select id="devAsstMode">' +
               '<option value="autostop"' + (listening === 'autostop' ? ' selected' : '') + '>AutoStop 一问一答</option>' +
               '<option value="realtime"' + (listening === 'realtime' ? ' selected' : '') + '>Realtime 实时打断</option>' +
             '</select></label>' +
+            '<label class="cfg-field">AEC 回声消除<select id="devAsstAec">' +
+              '<option value="local"' + (aec === 'local' ? ' selected' : '') + '>本地 AEC</option>' +
+              '<option value="cloud"' + (aec === 'cloud' ? ' selected' : '') + '>云端 AEC</option>' +
+            '</select></label>' +
+            '<label class="cfg-field">Sair 日志级别<select id="devAsstLog">' +
+              ['DEBUG','INFO','WARN','ERROR'].map(function(lv){ return '<option value="' + lv + '"' + ((cfg.log_level || 'INFO') === lv ? ' selected' : '') + '>' + lv + '</option>'; }).join('') +
+            '</select></label>' +
             '<label class="cfg-field">监听超时（秒）<input id="devAsstListen" type="number" min="5" max="120" value="' + esc(Math.round((cfg.listen_timeout || 30000) / 1000)) + '"></label>' +
-            '<label class="cfg-field">冷却时间（秒）<input id="devAsstCooldown" type="number" min="1" max="30" value="' + esc(Math.round((cfg.wakeup_cooldown || 3000) / 1000)) + '"></label>' +
+            '<label class="cfg-field">会话超时（秒）<input id="devAsstSession" type="number" min="30" max="1800" value="' + esc(Math.round((cfg.session_timeout || 300000) / 1000)) + '"></label>' +
+            '<label class="cfg-field">唤醒冷却（秒）<input id="devAsstCooldown" type="number" min="1" max="30" value="' + esc(Math.round((cfg.wakeup_cooldown || 3000) / 1000)) + '"></label>' +
+            '<label class="cfg-field">WS 心跳（秒）<input id="devAsstPing" type="number" min="5" max="120" value="' + esc(Math.round((cfg.ws_ping_interval || 25000) / 1000)) + '"></label>' +
             '<label class="cfg-field">息屏空闲（秒）<input id="devAsstScreenOff" type="number" min="0" max="3600" value="' + esc(cfg.screen_off_idle_sec != null ? cfg.screen_off_idle_sec : 0) + '"></label>' +
+            '<label class="cfg-field">DNS 缓存（分钟）<input id="devAsstDns" type="number" min="0" max="1440" value="' + esc(cfg.dns_cache_ttl_min != null ? cfg.dns_cache_ttl_min : 30) + '"></label>' +
+            '<label class="cfg-field">自定义 WS 地址<input id="devAsstCustomWs" type="text" value="' + esc(svcs.custom_ws_url || '') + '" placeholder="' + (cfg.ws_url ? '留空使用官方默认：' + esc(cfg.ws_url) : '留空恢复官方默认') + '"></label>' +
+            '<label class="cfg-field">MCP 接入点（留空保持）<input id="devAsstMcp" type="password" value="" placeholder="' + (mcpSet ? '已配置，留空保持不变' : '未配置，可粘贴新的 MCP 地址') + '" autocomplete="new-password"></label>' +
+            '<label class="cfg-field">音频预缓存<select id="devAsstPrecache"><option value="1"' + (precacheOn ? ' selected' : '') + '>开启</option><option value="0"' + (!precacheOn ? ' selected' : '') + '>关闭</option></select></label>' +
           '</div>' +
           '<div class="cfg-field" style="margin-top:12px">音量' +
             '<div class="dev-range"><input id="devAsstVolume" type="range" min="0" max="40" step="2" value="' + esc(volume) + '"><output id="devAsstVolumeOut">' + esc(volume) + '</output></div>' +
           '</div>' +
           '<div class="inline-actions" style="margin-top:12px"><button class="btn primary sm" id="devAsstSave" type="button">保存助手设置</button></div>' +
         '</div>' +
+      '</div>' +
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>每日使用时长限制</h2><span class="hint">' + esc(limitStat) + '</span></div>' +
+        '<div class="dev-form-grid">' +
+          '<label class="cfg-field">启用限制<select id="devUlEnable"><option value="0"' + (!ul.enable ? ' selected' : '') + '>关闭</option><option value="1"' + (ul.enable ? ' selected' : '') + '>开启</option></select></label>' +
+          '<label class="cfg-field">每日上限（分钟）<input id="devUlMinutes" type="number" min="1" max="1440" value="' + esc(ul.minutes || 60) + '"></label>' +
+          '<label class="cfg-field">允许延迟工具<select id="devUlDelay"><option value="0"' + (!ul.delay_tool ? ' selected' : '') + '>关闭</option><option value="1"' + (ul.delay_tool ? ' selected' : '') + '>开启</option></select></label>' +
+          '<label class="cfg-field">定时时段生效<select id="devUlSched"><option value="0"' + (!sched.enable ? ' selected' : '') + '>关闭</option><option value="1"' + (sched.enable ? ' selected' : '') + '>开启</option></select></label>' +
+        '</div>' +
+        '<div class="cfg-field" style="margin-top:12px">生效星期<div style="padding-top:4px">' + dayHtml + '</div></div>' +
+        '<label class="cfg-field" style="margin-top:12px">生效时间段（逗号分隔，如 1600-2000,2100-2200）<input id="devUlSpans" type="text" value="' + esc(sched.spans || '') + '" placeholder="1600-2000,2100-2200"></label>' +
+        '<div class="inline-actions" style="margin-top:12px"><button class="btn sm primary" id="devUlSave" type="button">保存时长限制</button></div>' +
       '</div>' +
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>唤醒词设置</h2><span class="hint">' + (wakeOk ? '修改后需重启设备生效' : '未检测到 wakecfg 插件') + '</span></div>' +
@@ -421,7 +468,7 @@
             '<label class="cfg-field">自定义阈值（逗号分隔）<input id="devWakeCustomTh" type="text" value="' + esc(wake.custom_thresh || '') + '"></label>' +
           '</div>' +
           '<div class="inline-actions" style="margin-top:12px"><button class="btn sm primary" id="devWakeSave" type="button">保存唤醒词</button></div>'
-          : '<div class="dev-banner warn">设备端未安装 wakecfg 插件，可在「插件与表情包」板块安装。</div>') +
+          : '<div class="dev-banner warn">设备端未安装 wakecfg 插件，可在「插件」页安装。</div>') +
       '</div>';
     var volEl = $('devAsstVolume'), volOut = $('devAsstVolumeOut');
     if(volEl && volOut) volEl.addEventListener('input', function(){ volOut.textContent = volEl.value; });
@@ -438,16 +485,55 @@
       var btn = $('devAsstSave');
       var payload = {
         listening_mode: $('devAsstMode').value,
+        aec_mode: $('devAsstAec').value,
+        log_level: $('devAsstLog').value,
         volume: Number($('devAsstVolume').value),
         listen_timeout: Number($('devAsstListen').value) * 1000,
+        session_timeout: Number($('devAsstSession').value) * 1000,
         wakeup_cooldown: Number($('devAsstCooldown').value) * 1000,
-        screen_off_idle_sec: Number($('devAsstScreenOff').value)
+        ws_ping_interval: Number($('devAsstPing').value) * 1000,
+        screen_off_idle_sec: Number($('devAsstScreenOff').value),
+        dns_cache_ttl_min: Number($('devAsstDns').value),
+        custom_ws_url: ($('devAsstCustomWs').value || '').trim()
+      };
+      var mcpVal = ($('devAsstMcp').value || '').trim();
+      if(mcpVal) payload.mcp_endpoint = mcpVal;
+      busyBtn(btn, true, '保存中…');
+      try{
+        var r = await panelApi('/api/assistant/config', jsonOpts('PUT', payload));
+        if(!r.ok || r.data.error) throw new Error((r.data && r.data.error) || '保存失败');
+        var wantPre = $('devAsstPrecache').value === '1';
+        if(wantPre !== precacheOn){
+          var sr = await panelApi('/api/services/toggle', jsonOpts('POST', {service:'audio_precache', action: wantPre ? 'enable' : 'disable'}));
+          if(!sr.ok || (sr.data && sr.data.error)) throw new Error((sr.data && sr.data.error) || '预缓存设置失败');
+        }
+        toast('助手设置已保存'); renderActive();
+      }catch(e){
+        busyBtn(btn, false, '保存助手设置');
+        toast('保存失败：' + e.message);
+      }
+    });
+    bind('devUlSave', async function(){
+      var btn = $('devUlSave');
+      var mask = 0;
+      body.querySelectorAll('.dev-day').forEach(function(cb){ if(cb.checked) mask |= Number(cb.value); });
+      var spans = ($('devUlSpans').value || '').trim().replace(/\s+/g, '');
+      var spansField = [ $('devUlSched').value, mask ].concat(spans ? spans.split(',') : []).join(',');
+      var payload = {
+        use_limit_enable: Number($('devUlEnable').value),
+        use_limit_minutes: Number($('devUlMinutes').value),
+        use_limit_delay_tool: Number($('devUlDelay').value),
+        use_limit_spans: spansField
       };
       busyBtn(btn, true, '保存中…');
-      var r = await panelApi('/api/assistant/config', jsonOpts('PUT', payload));
-      busyBtn(btn, false, '保存助手设置');
-      if(r.ok && !r.data.error){ toast('助手设置已保存'); renderActive(); }
-      else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+      try{
+        var r = await panelApi('/api/assistant/config', jsonOpts('PUT', payload));
+        if(!r.ok || r.data.error) throw new Error((r.data && r.data.error) || '保存失败');
+        toast('每日使用时长限制已保存'); renderActive();
+      }catch(e){
+        busyBtn(btn, false, '保存时长限制');
+        toast('保存失败：' + e.message);
+      }
     });
     bind('devWakeSave', async function(){
       var btn = $('devWakeSave');
