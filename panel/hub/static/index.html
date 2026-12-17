@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -159,7 +159,15 @@
               <label class="cfg-field">语音结束回时钟（秒）
                 <input id="cfgVoiceEnd" type="number" min="1" max="120">
               </label>
-              <label class="cfg-field">长按 HOME 唤出（毫秒）
+              <label class="cfg-field">进入时钟方式
+                <select id="cfgEnterTrigger">
+                  <option value="0">长按 HOME</option>
+                  <option value="1">双击 HOME</option>
+                  <option value="2">长按返回键</option>
+                  <option value="3">短按返回键</option>
+                </select>
+              </label>
+              <label class="cfg-field"><span id="cfgHomeLabel">长按 HOME 唤出（毫秒）</span>
                 <input id="cfgHome" type="number" min="300" max="5000" step="100">
               </label>
               <label class="cfg-field">待机时钟功能
@@ -275,16 +283,9 @@
   </div>
 </main>
 
-<div class="modal-mask" id="demoModal" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="demoModalTitle">
-    <div class="modal-head"><h3 id="demoModalTitle">框架演示测试</h3><button class="btn sm" id="demoModalClose" type="button">关闭</button></div>
-    <pre class="modal-pre" id="demoModalBody"></pre>
-  </div>
-</div>
-
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=8"></script>
-<script src="app.js?v=6"></script>
+<script src="device.js?v=10"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
