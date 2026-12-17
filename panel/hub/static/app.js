@@ -586,6 +586,9 @@
   $('btnShow').addEventListener('click', showNow);
   $('btnGoClock').addEventListener('click', function(){ switchTab('clock'); });
   $('btnGoWechat').addEventListener('click', function(){ switchTab('wechat'); });
+  var demoModal = $('demoModal'), demoModalClose = $('demoModalClose');
+  if(demoModalClose) demoModalClose.addEventListener('click', function(){ if(demoModal) demoModal.hidden = true; });
+  if(demoModal) demoModal.addEventListener('click', function(e){ if(e.target === demoModal) demoModal.hidden = true; });
   /* ---------- 定时刷新 ---------- */
   setInterval(fetchHub, 3000);
   setInterval(function(){

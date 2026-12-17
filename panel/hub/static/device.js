@@ -425,10 +425,32 @@
     body.querySelectorAll('[data-demo-test]').forEach(function(btn){
       btn.addEventListener('click', async function(){
         busyBtn(btn, true, '测试中…');
-        var r = await panelApi('/api/plugin/demo/ping');
+        var lines = ['测试时间: ' + new Date().toLocaleString()];
+        try{
+          var t0 = Date.now();
+          var ping = await panelApi('/api/plugin/demo/ping');
+          var t1 = Date.now();
+          if(!ping.ok || !ping.data || ping.data.ok !== true) throw new Error((ping.data && ping.data.error) || 'ping 返回异常');
+          lines.push('GET /api/plugin/demo/ping  (' + (t1 - t0) + ' ms)');
+          lines.push('  返回: ' + JSON.stringify(ping.data));
+          lines.push('');
+          var echo = await panelApi('/api/plugin/demo/echo', jsonOpts('POST', {msg:'hello', source:'test'}));
+          var t2 = Date.now();
+          if(!echo.ok || !echo.data || echo.data.error) throw new Error((echo.data && echo.data.error) || 'echo 返回异常');
+          lines.push('POST /api/plugin/demo/echo  (' + (t2 - t1) + ' ms)');
+          lines.push('  返回: ' + JSON.stringify(echo.data));
+          lines.push('');
+          lines.push('测试结果: 通过');
+          toast('框架演示测试通过');
+        }catch(e){
+          lines.push('');
+          lines.push('测试结果: 失败 - ' + e.message);
+          toast('测试失败：' + e.message);
+        }
+        var mb = $('demoModalBody'), mm = $('demoModal');
+        if(mb) mb.textContent = lines.join('\n');
+        if(mm) mm.hidden = false;
         busyBtn(btn, false, '测试');
-        if(r.ok && r.data && r.data.ok) toast('框架演示测试通过：' + (r.data.plugin || 'demo'));
-        else toast('测试失败：' + ((r.data && r.data.error) || '未知错误'));
       });
     });
     var blSl = $('plgBlSlider'), blOut = $('plgBlOut');
@@ -521,6 +543,7 @@
     var listening = cfg.listening_mode || 'autostop';
     var aec = cfg.aec_mode || 'local';
     var volume = (cfg.volume != null && cfg.volume >= 0) ? cfg.volume : 20;
+    var volumePct = Math.max(0, Math.min(100, Math.round(Number(volume) * 100 / 40)));
     var ul = cfg.use_limit || {};
     var sched = ul.sched || {};
     var daysMask = (sched.days != null ? sched.days : 127);
@@ -581,7 +604,7 @@
             '<label class="cfg-field">音频预缓存<span class="cfg-switch-line"><span>开启语音预缓存</span><input id="devAsstPrecache" class="dev-switch" type="checkbox"' + (precacheOn ? ' checked' : '') + '></span></label>' +
           '</div>' +
           '<div class="cfg-field" style="margin-top:12px">音量' +
-            '<div class="dev-range"><input id="devAsstVolume" type="range" min="0" max="40" step="2" value="' + esc(volume) + '"><output id="devAsstVolumeOut">' + esc(volume) + '</output></div>' +
+            '<div class="dev-range"><input id="devAsstVolume" type="range" min="0" max="100" step="1" value="' + esc(volumePct) + '"><output id="devAsstVolumeOut">' + esc(volumePct) + '%</output></div>' +
           '</div>' +
           '<div class="inline-actions" style="margin-top:12px"><button class="btn primary sm" id="devAsstSave" type="button">保存助手设置</button></div>' +
         '</div>' +
@@ -611,7 +634,7 @@
           : '<div class="dev-banner warn">设备端未安装 wakecfg 插件，可在「插件」页安装。</div>') +
       '</div>';
     var volEl = $('devAsstVolume'), volOut = $('devAsstVolumeOut');
-    if(volEl && volOut) volEl.addEventListener('input', function(){ volOut.textContent = volEl.value; });
+    if(volEl && volOut) volEl.addEventListener('input', function(){ volOut.textContent = volEl.value + '%'; });
     bind('devAsstRefresh', function(){ renderActive(); });
     bind('devAsstWake', async function(){
       var r = await panelApi('/api/assistant/wakeup', jsonOpts('POST', {}));
@@ -628,7 +651,7 @@
         aec_mode: $('devAsstAec').value,
         log_level: $('devAsstLog').value,
         boot_push_disable: $('devAsstBootPush').checked ? 0 : 1,
-        volume: Number($('devAsstVolume').value),
+        volume: Math.round(Number($('devAsstVolume').value) * 40 / 100),
         listen_timeout: Number($('devAsstListen').value) * 1000,
         session_timeout: Number($('devAsstSession').value) * 1000,
         wakeup_cooldown: Number($('devAsstCooldown').value) * 1000,

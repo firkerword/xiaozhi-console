@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -275,9 +275,16 @@
   </div>
 </main>
 
+<div class="modal-mask" id="demoModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="demoModalTitle">
+    <div class="modal-head"><h3 id="demoModalTitle">框架演示测试</h3><button class="btn sm" id="demoModalClose" type="button">关闭</button></div>
+    <pre class="modal-pre" id="demoModalBody"></pre>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=6"></script>
-<script src="app.js?v=5"></script>
+<script src="device.js?v=7"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

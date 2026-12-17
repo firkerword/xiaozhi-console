@@ -402,6 +402,18 @@ def _api_battery_config_post(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugin/battery/config", data=body or {})
 
 
+@_api_route("GET", "/api/plugin/demo/ping")
+@_requires_xwebd
+def _api_demo_ping(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/demo/ping")
+
+
+@_api_route("POST", "/api/plugin/demo/echo")
+@_requires_xwebd
+def _api_demo_echo(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/demo/echo", data=body or {})
+
+
 @_api_route("GET", "/api/plugin/wakecfg/config")
 @_requires_xwebd
 def _api_wakecfg_config_get(handler, xwebd, body, query):
