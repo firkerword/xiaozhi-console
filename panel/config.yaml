@@ -1,5 +1,5 @@
 name: "小智控制台（待机时钟 + Panel）"
-version: "1.0.11"
+version: "1.0.12"
 slug: "xiaozhi_console"
 description: "待机时钟 + 家庭聊天（文字/语音）+ 小智 Panel 控制面板，一个侧边栏全部搞定"
 url: "https://github.com/firkerword/xiaozhi-console"

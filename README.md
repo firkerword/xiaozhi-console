@@ -65,6 +65,10 @@ Home Assistant Add-on 仓库，安装后侧边栏提供一个「小智控制台�
 
 ## 更新记录
 
+### 1.0.12
+
+- 修复家庭聊天页面在 Home Assistant Ingress 路径下 API 基础路径解析错误（页面显示 `404: Not Found` / JSON 解析失败）。
+
 ### 1.0.11
 
 - 新增家庭聊天后端：SQLite 消息记录（`/data/chat/chat.db`）+ 语音文件（`/data/chat/audio/`），支持文字/语音消息、长轮询、已读状态和分页历史，数据随 HA 备份保留。
