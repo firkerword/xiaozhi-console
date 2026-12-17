@@ -229,7 +229,8 @@
       panelApi('/api/services'),
       panelApi('/api/backlight'),
       panelApi('/api/plugin/wakecfg/config'),
-      panelApi('/api/plugin/battery/status')
+      panelApi('/api/plugin/battery/status'),
+      panelApi('/api/plugin/battery/config')
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
@@ -240,6 +241,7 @@
     var bl = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
     var wake = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
     var batt = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
+    var bcfg = (rs[7].data && !rs[7].data.error) ? rs[7].data : {};
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
@@ -283,13 +285,19 @@
       if(p.name === 'battery' && batt && batt.voltage_uv > 0){
         var bv = (Number(batt.voltage_uv) / 1000000).toFixed(2) + ' V';
         var bc = (Math.abs(Number(batt.current_ua || 0)) / 1000).toFixed(0) + ' mA';
+        var fullPromptOn = Number(bcfg.full_prompt_enable != null ? bcfg.full_prompt_enable : 1) !== 0;
         extra += '<div class="plugin-detail plugin-settings">' +
           '<div class="plugin-set-row"><span>电池电压</span><b>' + esc(bv) + '</b></div>' +
           '<div class="plugin-set-row"><span>电流</span><b>' + esc(bc) + '</b></div>' +
           '<div class="plugin-set-row"><span>电量</span><b>' + esc(batt.capacity != null ? batt.capacity : '--') + '%' + (batt.charging ? ' · 充电中' : '') + '</b></div>' +
           (batt.est_full_mah > 0 ? '<div class="plugin-set-row"><span>估算容量</span><b>' + esc(batt.est_full_mah) + ' mAh</b></div>' : '') +
+          '<div class="plugin-set-row"><span>满电提示音</span><input id="plgBattFullPrompt" class="dev-switch" type="checkbox"' + (fullPromptOn ? ' checked' : '') + '></div>' +
           '</div>';
       }
+      var extraBtns = '';
+      if(p.name === 'demo') extraBtns += '<button class="btn sm primary" data-demo-test="1" type="button">测试</button>';
+      if(p.name === 'files') extraBtns += '<button class="btn sm primary" data-open-tab="files" type="button">进入</button>';
+      if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
       return '<div class="plugin-card">' +
         '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '</h3>' +
         '<div class="plugin-meta">' + esc(meta.desc) + '</div>' +
@@ -299,6 +307,7 @@
           (p.restarts ? '<span class="pill warn">重启 ' + esc(p.restarts) + ' 次</span>' : '') +
         '</div>' + extra +
         '<div class="plugin-actions">' +
+          extraBtns +
           '<button class="btn sm" data-plugin-restart="' + esc(p.name) + '" type="button">重启</button>' +
           '<button class="btn sm danger" data-plugin-remove="' + esc(p.name) + '" type="button">卸载</button>' +
         '</div>' +
@@ -406,6 +415,22 @@
         else toast('恢复失败：' + ((r.data && r.data.error) || '未知错误'));
       });
     });
+    body.querySelectorAll('[data-open-tab]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var tab = btn.getAttribute('data-open-tab');
+        var tb = document.querySelector('.tab[data-tab="' + tab + '"]');
+        if(tb) tb.click();
+      });
+    });
+    body.querySelectorAll('[data-demo-test]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        busyBtn(btn, true, '测试中…');
+        var r = await panelApi('/api/plugin/demo/ping');
+        busyBtn(btn, false, '测试');
+        if(r.ok && r.data && r.data.ok) toast('框架演示测试通过：' + (r.data.plugin || 'demo'));
+        else toast('测试失败：' + ((r.data && r.data.error) || '未知错误'));
+      });
+    });
     var blSl = $('plgBlSlider'), blOut = $('plgBlOut');
     if(blSl){
       blSl.addEventListener('input', function(){ if(blOut) blOut.textContent = blSl.value + '%'; });
@@ -444,6 +469,12 @@
       var el = $('plgKeyBl'), on = el.checked;
       var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:'key_backlight', action:on?'enable':'disable'}));
       if(r.ok && r.data && !r.data.error) toast((on?'已开启':'已关闭')+'按键背光');
+      else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
+    });
+    onCheck('plgBattFullPrompt', async function(){
+      var el = $('plgBattFullPrompt'), on = el.checked;
+      var r = await panelApi('/api/plugin/battery/config', jsonOpts('POST', {full_prompt_enable:on?1:0}));
+      if(r.ok && r.data && !r.data.error) toast(on ? '已开启满电提示音' : '已关闭满电提示音');
       else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
     });
     bind('plgWakeSave', async function(){

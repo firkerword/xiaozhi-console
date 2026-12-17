@@ -390,6 +390,18 @@ def _api_battery_status(handler, xwebd, body, query):
     return xwebd._request("GET", "/api/plugin/battery/status")
 
 
+@_api_route("GET", "/api/plugin/battery/config")
+@_requires_xwebd
+def _api_battery_config_get(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/battery/config")
+
+
+@_api_route("POST", "/api/plugin/battery/config")
+@_requires_xwebd
+def _api_battery_config_post(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/battery/config", data=body or {})
+
+
 @_api_route("GET", "/api/plugin/wakecfg/config")
 @_requires_xwebd
 def _api_wakecfg_config_get(handler, xwebd, body, query):
