@@ -397,7 +397,6 @@
         '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint">' +
           esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
         '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
-        '<div class="dev-banner info">插件统一在这里安装/更新；表情包为凯伦像素眼风格包，未安装时只显示一个卡片，安装后在已安装卡片内切换「原厂动画 / 凯伦像素眼」。</div>' +
         repoHtml +
       '</div>';
 
