@@ -266,7 +266,8 @@
         var styleList = Array.isArray(eyes.styles) ? eyes.styles : [];
         var packs = [
           { id: '', name: '原厂动画', desc: '系统默认表情' },
-          { id: 'karen', name: '凯伦像素眼', desc: '18 种情绪像素眼' }
+          { id: 'karen', name: '凯伦像素眼', desc: '18 种情绪像素眼' },
+          { id: 'oled', name: 'OLED 灵动大眼', desc: '128x64 OLED 白色大眼' }
         ];
         var packHtml = packs.map(function(pk){
           var has = pk.id === '' || styleList.indexOf(pk.id) >= 0;
@@ -278,7 +279,7 @@
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '</div>' +
             '<div class="hint" style="margin-bottom:6px">' + esc(pk.desc) + '</div>' + btn + '</div>';
         }).join('');
-        var curName = curStyle === 'karen' ? '凯伦像素眼' : '原厂动画';
+        var curName = curStyle === 'karen' ? '凯伦像素眼' : (curStyle === 'oled' ? 'OLED 灵动大眼' : '原厂动画');
         extra = '<div class="plugin-detail">当前风格：<b>' + esc(curName) + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
           (eyes.merged ? ' · 目录合并生效' : '') + '</div>' +
           '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0">' + packHtml + '</div>';
@@ -499,7 +500,7 @@
         busyBtn(btn, true, '切换中…');
         var r = await panelApi('/api/plugin/eyes/apply', jsonOpts('POST', {style:style}));
         busyBtn(btn, false, '切换');
-        if(r.ok && !r.data.error && r.data.ok !== false){ toast('已切换表情包：凯伦像素眼'); renderActive(); }
+        if(r.ok && !r.data.error && r.data.ok !== false){ var styleName = style === 'oled' ? 'OLED 灵动大眼' : (style === 'karen' ? '凯伦像素眼' : style); toast('已切换表情包：' + styleName); renderActive(); }
         else toast('切换失败：' + ((r.data && r.data.error) || '未知错误'));
       });
     });
