@@ -340,7 +340,6 @@
         '</div>' + extra +
         '<div class="plugin-actions">' +
           extraBtns +
-          '<button class="btn sm" data-plugin-restart="' + esc(p.name) + '" type="button">重启</button>' +
           '<button class="btn sm danger" data-plugin-remove="' + esc(p.name) + '" type="button">卸载</button>' +
         '</div>' +
       '</div>';
@@ -501,16 +500,6 @@
         if(cur3 && !state.repoCache) cur3.innerHTML = buildRepoHtml(null, '无法连接插件仓库: ' + (e && e.message || e));
       }
     }
-    body.querySelectorAll('[data-plugin-restart]').forEach(function(btn){
-      btn.addEventListener('click', async function(){
-        var name = btn.getAttribute('data-plugin-restart');
-        busyBtn(btn, true, '重启中…');
-        var r = await panelApi('/api/plugins/restart', jsonOpts('POST', {name:name}));
-        busyBtn(btn, false, '重启');
-        if(r.ok && !r.data.error){ toast('已重启插件 ' + name); renderActive(); }
-        else toast('重启失败：' + ((r.data && r.data.error) || '未知错误'));
-      });
-    });
     body.querySelectorAll('[data-plugin-remove]').forEach(function(btn){
       btn.addEventListener('click', async function(){
         var name = btn.getAttribute('data-plugin-remove');

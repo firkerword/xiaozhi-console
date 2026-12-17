@@ -1631,7 +1631,6 @@ async function refreshPlugins() {
             }
             if (!meta.must) {
                 html += '<span class="plugin-btns">';
-                html += '<button class="btn btn-ghost btn-sm" onclick="pluginRestart(\'' + p.name + '\')">重启</button>';
                 html += '<button class="btn btn-danger btn-outline btn-sm" onclick="pluginRemove(\'' + p.name + '\')">卸载</button>';
                 html += '</span>';
             } else {
@@ -1643,19 +1642,6 @@ async function refreshPlugins() {
     }
     $('plugList').innerHTML = html;
     blOnInput(); /* 背光滑条重渲染后补 --fill 渐变 */
-}
-
-async function pluginRestart(name) {
-    if (!S.wl.connected) return;
-    var r = await api('/api/plugins/restart', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name }),
-    });
-    if (r.ok || !r.error) { toast('插件 ' + name + ' 已重启', 'success'); }
-    else toast('重启失败: ' + (r.error || ''), 'error');
-    await new Promise(function(resolve) { setTimeout(resolve, 800); });
-    await refreshPlugins();
 }
 
 async function pluginRemove(name) {
