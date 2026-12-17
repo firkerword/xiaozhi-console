@@ -230,7 +230,8 @@
       panelApi('/api/backlight'),
       panelApi('/api/plugin/wakecfg/config'),
       panelApi('/api/plugin/battery/status'),
-      panelApi('/api/plugin/battery/config')
+      panelApi('/api/plugin/battery/config'),
+      panelApi('/api/files?path=' + encodeURIComponent('/var/upgrade/stickers/emo'))
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
@@ -242,6 +243,8 @@
     var wake = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
     var batt = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
     var bcfg = (rs[7].data && !rs[7].data.error) ? rs[7].data : {};
+    var emoFiles = (rs[8].data && rs[8].data.files) ? rs[8].data.files : [];
+    var emoInstalled = emoFiles.some(function(f){ return f && f.name === 'files.list'; }) && emoFiles.length >= 19;
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
@@ -318,7 +321,7 @@
     if(repo && repo.plugins && repo.plugins.length){
       repoHtml = '<div class="plugin-grid">' + repo.plugins.map(function(p){
         var mf = p.manifest || {};
-        var isInstalled = p.type === 'sticker_pack' ? false : !!(installedMap[p.plugin_name || p.id]);
+        var isInstalled = p.type === 'sticker_pack' ? emoInstalled : !!(installedMap[p.plugin_name || p.id]);
         var typeLabel = p.type === 'eyes_style' ? '表情包风格包' : (p.type === 'sticker_pack' ? '表情包资源包' : 'xwplug 插件');
         var tags = ['v' + (p.version || '--'), typeLabel];
         if(p.files_count) tags.push(p.files_count + (p.type === 'sticker_pack' ? ' 张表情' : ' 个动画'));
@@ -342,7 +345,7 @@
               return '<div class="sticker"><img loading="lazy" alt="' + esc(label) + '" src="' + BASE + 'panel/api/plugins/repo/asset?path=' + encodeURIComponent(rel) + '"><span>' + esc(label) + '</span></div>';
             }).join('') + '</div></details>';
         });
-        var btnLabel = p.type === 'sticker_pack' ? '安装表情包' : (isInstalled ? '更新 / 重新安装' : '安装到设备');
+        var btnLabel = p.type === 'sticker_pack' ? (isInstalled ? '重新安装表情包' : '安装表情包') : (isInstalled ? '更新 / 重新安装' : '安装到设备');
         return '<div class="plugin-card' + (isInstalled ? ' installed-yes' : '') + '">' +
           '<h3>' + esc(p.name || p.id) + ' ' + (isInstalled ? pill('已安装','ok') : pill('未安装','muted')) + '</h3>' +
           '<div class="plugin-tags">' + tags.map(function(t){ return '<span class="pill muted">' + esc(t) + '</span>'; }).join('') + '</div>' +

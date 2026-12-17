@@ -507,12 +507,19 @@ def _xwebd_upload_plugin_file(xwebd, filename, data, timeout=60):
         header_name.encode("latin-1")
     except UnicodeEncodeError:
         header_name = header_name.encode("utf-8").decode("latin-1")
-    return xwebd._request(
-        "POST", "/api/upload",
-        body=data,
-        headers={"Content-Type": "application/octet-stream", "X-Filename": header_name},
-        timeout=timeout,
-    )
+    res = None
+    for attempt in range(3):
+        res = xwebd._request(
+            "POST", "/api/upload",
+            body=data,
+            headers={"Content-Type": "application/octet-stream", "X-Filename": header_name},
+            timeout=timeout,
+        )
+        if not res or not res.get("error") or "upload in progress" not in str(res.get("error", "")).lower():
+            return res
+        if attempt < 2:
+            time.sleep(0.35)
+    return res
 
 
 @_api_route("GET", "/api/plugins/repo")
