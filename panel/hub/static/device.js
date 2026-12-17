@@ -275,9 +275,10 @@
           var btn = pk.id === ''
             ? '<button class="btn sm' + (on ? '' : ' primary') + '" data-eyes-reset="1" type="button"' + (on ? ' disabled' : '') + '>' + (on ? '使用中' : '切换') + '</button>'
             : '<button class="btn sm' + (on ? '' : ' primary') + '" data-eyes-apply="' + pk.id + '" type="button"' + (on || !has ? ' disabled' : '') + '>' + (on ? '使用中' : (has ? '切换' : '未安装')) + '</button>';
+          var delBtn = (pk.id !== '' && has) ? '<button class="btn sm danger" data-eyes-delete="' + pk.id + '" type="button">删除</button>' : '';
           return '<div style="background:rgba(6,11,21,.55);border:1px solid ' + (on ? 'var(--accent)' : 'var(--line2, rgba(255,255,255,.12))') + ';border-radius:10px;padding:8px;min-width:0">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '</div>' +
-            '<div class="hint" style="margin-bottom:6px">' + esc(pk.desc) + '</div>' + btn + '</div>';
+            '<div class="hint" style="margin-bottom:6px">' + esc(pk.desc) + '</div><div style="display:flex;gap:6px;flex-wrap:wrap">' + btn + delBtn + '</div></div>';
         }).join('');
         var curName = curStyle === 'karen' ? '凯伦像素眼' : (curStyle === 'oled' ? 'OLED 灵动大眼' : '原厂动画');
         extra = '<div class="plugin-detail">当前风格：<b>' + esc(curName) + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
@@ -383,6 +384,10 @@
           '<div class="plugin-actions">' +
             '<button class="btn sm primary" data-repo-install="' + esc(p.id) + '" type="button">' + btnLabel + '</button>' +
           '</div>' +
+          '<div class="repo-install-progress" data-repo-progress="' + esc(p.id) + '" style="display:none;margin-top:8px">' +
+            '<div style="height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden"><div data-repo-progress-bar="1" style="height:100%;width:0%;background:var(--accent,#4aa3ff);transition:width .2s"></div></div>' +
+            '<div data-repo-progress-text="1" style="font-size:12px;color:var(--text-muted,#9aa7bd);margin-top:4px">准备中... 0%</div>' +
+          '</div>' +
         '</div>';
       }).join('') + '</div>';
     }else{
@@ -434,13 +439,36 @@
           var id = btn.getAttribute('data-repo-install');
           if(!confirm('确定从插件仓库安装/更新「' + id + '」到设备？')) return;
           var oldText = btn.textContent;
-          busyBtn(btn, true, '安装中，请稍候…');
-          var r = await panelApi('/api/plugins/repo/install', jsonOpts('POST', {id:id}));
-          busyBtn(btn, false, oldText);
+          var card = btn.closest('.plugin-card');
+          var prog = card ? card.querySelector('[data-repo-progress]') : null;
+          var bar = prog ? prog.querySelector('[data-repo-progress-bar]') : null;
+          var txt = prog ? prog.querySelector('[data-repo-progress-text]') : null;
+          if(prog) prog.style.display = 'block';
+          if(bar) bar.style.width = '0%';
+          if(txt) txt.textContent = '准备安装... 0%';
+          busyBtn(btn, true, '安装中...');
+          var taskId = 'pi' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+          var poll = setInterval(async function(){
+            try{
+              var pr = await panelApi('/api/plugins/repo/install/progress?task_id=' + encodeURIComponent(taskId));
+              if(pr && pr.ok && pr.data && pr.data.ok !== false){
+                var pct = Math.max(0, Math.min(100, Number(pr.data.progress || 0)));
+                if(bar) bar.style.width = pct + '%';
+                if(txt) txt.textContent = (pr.data.status || '安装中...') + ' ' + pct + '%';
+              }
+            }catch(e){}
+          }, 300);
+          var r = await panelApi('/api/plugins/repo/install', jsonOpts('POST', {id:id, task_id:taskId}));
+          clearInterval(poll);
           if(r.ok && r.data && r.data.ok){
+            if(bar) bar.style.width = '100%';
+            if(txt) txt.textContent = '安装完成 100%';
+            busyBtn(btn, false, oldText);
             toast('安装完成：' + id + (r.data.style ? '（风格 ' + r.data.style + ' 已应用）' : ''));
             renderPlugins(false);
           }else{
+            busyBtn(btn, false, oldText);
+            if(txt) txt.textContent = '安装失败';
             toast('安装失败：' + ((r.data && r.data.error) || ('HTTP ' + r.status)));
           }
         });
@@ -514,6 +542,20 @@
         else toast('恢复失败：' + ((r.data && r.data.error) || '未知错误'));
       });
     });
+    body.querySelectorAll('[data-eyes-delete]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var style = btn.getAttribute('data-eyes-delete');
+        var styleName = style === 'oled' ? 'OLED 灵动大眼' : (style === 'karen' ? '凯伦像素眼' : style);
+        var curWarn = (state.eyes && state.eyes.style === style) ? '当前正在使用，删除后会恢复原厂动画。' : '';
+        if(!confirm('确定删除表情包「' + styleName + '」？' + curWarn)) return;
+        busyBtn(btn, true, '删除中...');
+        var r = await panelApi('/api/plugin/eyes/delete', jsonOpts('POST', {style:style}));
+        busyBtn(btn, false, '删除');
+        if(r.ok && r.data && !r.data.error && r.data.ok !== false){ toast('已删除表情包：' + styleName); renderActive(); }
+        else toast('删除失败：' + ((r.data && r.data.error) || '未知错误'));
+      });
+    });
+
     body.querySelectorAll('[data-open-tab]').forEach(function(btn){
       btn.addEventListener('click', function(){
         var tab = btn.getAttribute('data-open-tab');

@@ -80,6 +80,30 @@ _xwebd_lock = threading.Lock()
 _upload_progress = {}
 _upload_progress_lock = threading.Lock()
 
+_plugin_install_progress = {}
+_plugin_install_progress_lock = threading.Lock()
+
+
+def _plugin_install_progress_update(task_id, progress, status, done=False, error=None):
+    if not task_id:
+        return
+    now = time.time()
+    info = {
+        "progress": max(0, min(100, int(progress))),
+        "status": status,
+        "done": bool(done),
+        "updated": now,
+    }
+    if error:
+        info["error"] = str(error)
+    with _plugin_install_progress_lock:
+        _plugin_install_progress[task_id] = info
+        if len(_plugin_install_progress) > 64:
+            cutoff = now - 3600
+            for k in list(_plugin_install_progress.keys()):
+                if _plugin_install_progress[k].get("updated", 0) < cutoff:
+                    _plugin_install_progress.pop(k, None)
+
 
 def get_panel_logs(lines_count=100):
     log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel.log")
@@ -824,6 +848,10 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
     pid = str((body or {}).get("id") or "").strip()
     if not pid:
         return {"ok": False, "error": "缺少插件 id"}, 400
+    task_id = str((body or {}).get("task_id") or "").strip()[:64]
+    if task_id and not all(c.isalnum() or c in "_-" for c in task_id):
+        task_id = ""
+    _plugin_install_progress_update(task_id, 2, "读取插件仓库")
     try:
         repo = _fetch_plugin_repo(force=False)
     except Exception as e:
@@ -833,21 +861,26 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
         return {"ok": False, "error": "仓库中未找到插件: %s" % pid}, 404
     ptype = plugin.get("type") or "xwplug"
     plugin_name = plugin.get("plugin_name") or pid
+    _plugin_install_progress_update(task_id, 8, "准备安装 " + plugin_name)
     logger.info("远程插件安装: id=%s type=%s name=%s", pid, ptype, plugin_name)
     try:
         if ptype == "xwplug":
             rel = plugin.get("file")
             if not rel:
                 return {"ok": False, "error": "插件仓库缺少 file 字段"}, 400
+            _plugin_install_progress_update(task_id, 15, "下载插件包")
             data = _repo_http_get(rel, timeout=20)
+            _plugin_install_progress_update(task_id, 45, "上传插件到设备")
             up = _xwebd_upload_plugin_file(xwebd, "xwplug-" + plugin_name, data)
             if not up or up.get("error"):
                 return {"ok": False, "error": "上传插件失败: %s" % (up or {}).get("error", "unknown")}, 502
+            _plugin_install_progress_update(task_id, 70, "安装插件到设备")
             ins = xwebd._request("POST", "/api/plugins/install",
                                  data={"name": plugin_name, "path": "/var/upgrade/xwplug-" + plugin_name},
                                  timeout=30)
             if not ins or ins.get("error"):
                 return {"ok": False, "error": "安装插件失败: %s" % (ins or {}).get("error", "unknown")}, 502
+            _plugin_install_progress_update(task_id, 100, "安装完成", True)
             return {"ok": True, "id": pid, "name": plugin_name, "type": ptype, "installed": True}
 
         if ptype == "eyes_style":
@@ -864,6 +897,7 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
             if not ins or ins.get("error"):
                 return {"ok": False, "error": "安装 eyes 插件失败: %s" % (ins or {}).get("error", "unknown")}, 502
 
+            _plugin_install_progress_update(task_id, 25, "读取插件清单")
             mf = plugin.get("manifest")
             if not isinstance(mf, dict):
                 rel_m = plugin.get("manifest")
@@ -872,8 +906,10 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
             styles = mf.get("styles") if isinstance(mf.get("styles"), list) else []
             if not styles:
                 styles = [{"id": style_id, "files": mf.get("files") or []}]
-            uploaded = 0
             files_total = 0
+            for st in styles:
+                files_total += len(st.get("files") or [])
+            uploaded = 0
             errors = []
             uploaded_styles = []
             for st in styles:
@@ -882,7 +918,6 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
                 files = st.get("files") or []
                 if not files:
                     continue
-                files_total += len(files)
                 for f in files:
                     rel_f = f.get("path")
                     target = f.get("target") or rel_f
@@ -901,6 +936,8 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
                             break
                     else:
                         uploaded += 1
+                        _pct = 25 + int(60 * uploaded / max(files_total, 1))
+                        _plugin_install_progress_update(task_id, _pct, "下载表情包文件 %d/%d" % (uploaded, files_total))
                 if errors and len(errors) >= 3:
                     break
                 list_text = "\n".join(str(f.get("target") or f.get("path")) for f in files) + "\n"
@@ -919,10 +956,12 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
             if not uploaded_styles:
                 return {"ok": False, "error": "manifest 缺少表情包文件列表"}, 400
             apply_style = style_id if style_id in uploaded_styles else uploaded_styles[0]
+            _plugin_install_progress_update(task_id, 90, "应用表情包")
             apply_r = xwebd._request("POST", "/api/plugin/eyes/apply",
                                      data={"style": apply_style}, timeout=30)
             if not apply_r or apply_r.get("error"):
                 return {"ok": False, "error": "应用表情包失败: %s" % (apply_r or {}).get("error", "unknown")}, 502
+            _plugin_install_progress_update(task_id, 100, "安装完成", True)
             return {
                 "ok": True, "id": pid, "name": plugin_name, "type": ptype,
                 "style": apply_style, "styles": uploaded_styles,
@@ -944,6 +983,8 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
                             files.append({"path": rel_f, "target": rel_f.rsplit("/", 1)[-1]})
             if not files:
                 return {"ok": False, "error": "manifest 缺少表情包文件列表"}, 400
+            files_total = len(files)
+            _plugin_install_progress_update(task_id, 10, "下载表情包资源")
             uploaded = 0
             errors = []
             targets = []
@@ -965,6 +1006,8 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
                         break
                 else:
                     uploaded += 1
+                    _pct = 10 + int(78 * uploaded / max(files_total, 1))
+                    _plugin_install_progress_update(task_id, _pct, "下载表情包资源 %d/%d" % (uploaded, files_total))
                     targets.append(target)
             if errors:
                 return {
@@ -977,6 +1020,7 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
                                            list_text.encode("utf-8"), timeout=30)
             if not up or up.get("error"):
                 return {"ok": False, "error": "写入 files.list 失败: %s" % (up or {}).get("error", "unknown")}, 502
+            _plugin_install_progress_update(task_id, 100, "安装完成", True)
             return {
                 "ok": True, "id": pid, "name": plugin_name, "type": ptype,
                 "installed": True, "files": uploaded + 1, "root": install_root,
@@ -984,6 +1028,7 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
 
         return {"ok": False, "error": "不支持的插件类型: %s" % ptype}, 400
     except Exception as e:
+        _plugin_install_progress_update(locals().get("task_id", ""), 100, "安装失败", True, str(e))
         logger.exception("远程插件安装异常: %s", e)
         return {"ok": False, "error": "安装异常: %s" % e}, 500
 
@@ -1004,6 +1049,12 @@ def _api_plugin_eyes_apply(handler, xwebd, body, query):
 @_requires_xwebd
 def _api_plugin_eyes_reset(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugin/eyes/reset", data=body or {})
+
+
+@_api_route("POST", "/api/plugin/eyes/delete")
+@_requires_xwebd
+def _api_plugin_eyes_delete(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/eyes/delete", data=body or {})
 
 
 def _scan_local_plugins():
@@ -1654,12 +1705,24 @@ def _api_assistant_status(handler, xwebd, body, query):
     return status
 
 
+@_api_route("GET", "/api/plugins/repo/install/progress")
+def _api_plugins_repo_install_progress(handler, xwebd, body, query):
+    tid = query.get("task_id", [""])[0] if query else ""
+    with _plugin_install_progress_lock:
+        info = _plugin_install_progress.get(tid)
+        if not info:
+            return {"ok": True, "progress": 0, "status": "等待开始", "done": False}
+        out = dict(info)
+        out["ok"] = True
+        return out
+
+
 @_api_route("GET", "/api/upload-progress")
 @_requires_xwebd
 def _api_upload_progress(handler, xwebd, body, query):
     uid = query.get("upload_id", [""])[0] if query else ""
     with _upload_progress_lock:
-        info = _upload_progress.get(uid, {"progress": 0, "status": "unknown"}).copy()
+            _upload_progress[upload_id] = {"progress": 0, "status": "error", "error": "No file found"}
     return info
 
 
@@ -2252,7 +2315,7 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
             return
         upload_id = str(uuid.uuid4())[:8]
         with _upload_progress_lock:
-            _upload_progress[upload_id] = {"progress": 0, "status": "receiving", "method": "proxy"}
+            _upload_progress[upload_id] = {"progress": 0, "status": "error", "error": "No file found"}
         chunk_size = 65536
         received = 0
         chunks = []
