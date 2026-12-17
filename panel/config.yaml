@@ -1,7 +1,7 @@
-name: "小智控制台（待机时钟 + Panel）"
-version: "1.0.13"
+name: "小智控制台（时钟 · 微聊 · Panel）"
+version: "1.0.14"
 slug: "xiaozhi_console"
-description: "待机时钟 + 家庭聊天（文字/语音）+ 小智 Panel 控制面板，一个侧边栏全部搞定"
+description: "统一控制界面：待机时钟与风格设置 + 设备本地微聊 + 小智 Panel 设备管理，一个侧边栏全部搞定"
 url: "https://github.com/firkerword/xiaozhi-console"
 arch:
   - aarch64
@@ -20,11 +20,12 @@ homeassistant_api: true
 ports:
   8095/tcp: 8095
 ports_description:
-  8095/tcp: "MCP 与家庭聊天 API 端口（给小智/语音助手/设备聊天调用）"
+  8095/tcp: "MCP 服务端口（给小智/语音助手调用）"
 options:
   xclock_url: "http://192.168.1.143:8090"
   device_host: "192.168.1.143"
   xwebd_port: 8080
+  wxbridge_port: 8095
   auto_discover: true
   scan_subnet: "192.168.1.0/24"
   poll_sec: 3
@@ -38,6 +39,7 @@ schema:
   xclock_url: url
   device_host: str
   xwebd_port: port
+  wxbridge_port: port
   auto_discover: bool
   scan_subnet: str?
   poll_sec: int(1,60)

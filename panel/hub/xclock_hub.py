@@ -22,7 +22,6 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
-import chat_store
 
 def _load_addon_options():
     """Home Assistant Supervisor 会把 add-on 配置写到 /data/options.json"""
@@ -55,9 +54,9 @@ AUTO_DISCOVER = _truthy(os.environ.get("AUTO_DISCOVER") if "AUTO_DISCOVER" in os
 SCAN_SUBNET = str(OPTS.get("scan_subnet") or os.environ.get("SCAN_SUBNET", "")).strip()
 HUB_PORT = int(os.environ.get("HUB_PORT", "8091"))
 MCP_PORT = int(os.environ.get("MCP_PORT", "8095"))
+WX_PORT = int(str(OPTS.get("wxbridge_port") or os.environ.get("WXBRIDGE_PORT") or "8095"))
 POLL_SEC = float(OPTS.get("poll_sec") or os.environ.get("POLL_SEC", "3"))
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-CHAT_STORE = chat_store.ChatStore(os.environ.get("XCLOCK_CHAT_DIR") or os.environ.get("CHAT_DATA_DIR") or None)
 
 MQTT_HOST = str(OPTS.get("mqtt_host") or os.environ.get("MQTT_HOST", "")).strip()
 MQTT_PORT = int(OPTS.get("mqtt_port") or os.environ.get("MQTT_PORT", "1883"))
@@ -134,6 +133,45 @@ def device_call(method, path, payload=None, timeout=4.0, raw=False):
         raise RuntimeError("HTTP %s %s %s" % (e.code, path, detail))
     except Exception as e:
         raise RuntimeError(str(e))
+
+
+def wx_base_url():
+    """设备端微聊桥 wxbridge（默认 :8095）地址，跟随 xclock 设备主机。"""
+    host = urlparse(XCLOCK_URL).hostname or ""
+    return ("http://%s:%d" % (host, WX_PORT)) if host else ""
+
+
+def wx_proxy(method, path, data=None, ctype=None, timeout=8.0):
+    """把请求转发到设备端 wxbridge，返回 (status, content_type, body)。"""
+    base = wx_base_url()
+    if not base:
+        return 502, "application/json; charset=utf-8", json.dumps(
+            {"ok": False, "error": "device host unknown"}).encode("utf-8")
+    headers = {}
+    if ctype:
+        headers["Content-Type"] = ctype
+    if data is not None:
+        headers["Content-Length"] = str(len(data))
+    req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return (resp.status,
+                    resp.headers.get("Content-Type", "application/json; charset=utf-8"),
+                    resp.read())
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read()
+        except Exception:
+            body = b""
+        ctype = None
+        try:
+            ctype = e.headers.get("Content-Type")
+        except Exception:
+            pass
+        return (e.code, ctype or "application/json; charset=utf-8", body)
+    except Exception as e:
+        return (502, "application/json; charset=utf-8",
+                json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False).encode("utf-8"))
 
 
 def ha_api_get(path, timeout=5.0):
@@ -481,6 +519,7 @@ def snapshot():
         }
     data["mqtt"] = dict(MQTT_STATUS)
     data["xclock_url"] = XCLOCK_URL
+    data["wx_url"] = wx_base_url()
     data["device_host"] = urlparse(XCLOCK_URL).hostname or ""
     data["auto_discover"] = AUTO_DISCOVER
     data["scan_subnet"] = resolve_scan_subnet()
@@ -744,131 +783,8 @@ def poll_loop():
         time.sleep(POLL_SEC)
 
 
-# ---------------- 家庭聊天 API ----------------
-def _chat_read_body(handler):
-    try:
-        length = int(handler.headers.get("Content-Length", "0") or "0")
-    except Exception:
-        length = 0
-    if length <= 0:
-        return b""
-    return handler.rfile.read(length)
+# Legacy family chat removed; local WeChat is proxied via /api/wechat/*
 
-
-def _chat_send_bytes(handler, code, ctype, body, extra_headers=None):
-    if isinstance(body, str):
-        body = body.encode("utf-8")
-    handler.send_response(code)
-    handler.send_header("Content-Type", ctype)
-    handler.send_header("Content-Length", str(len(body)))
-    handler.send_header("Cache-Control", "no-store")
-    handler.send_header("Access-Control-Allow-Origin", "*")
-    handler.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-    handler.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
-    if extra_headers:
-        for k, v in extra_headers.items():
-            handler.send_header(k, v)
-    handler.end_headers()
-    try:
-        handler.wfile.write(body)
-    except Exception:
-        pass
-
-
-def _chat_json(handler, code, obj):
-    body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-    _chat_send_bytes(handler, code, "application/json; charset=utf-8", body)
-
-
-def handle_chat_api(handler, method, parsed):
-    """处理 /api/chat/*；HubHandler 和 MCPHandler 共享。返回 True 表示已处理。"""
-    path = parsed.path
-    qs = parse_qs(parsed.query)
-    if not path.startswith("/api/chat/"):
-        return False
-    try:
-        if method == "GET" and path == "/api/chat/messages":
-            q = lambda k, d=None: (qs.get(k) or [d])[0]
-            msgs = CHAT_STORE.list_messages(
-                limit=q("limit", 30), before=q("before"), after=q("after"))
-            _chat_json(handler, 200, {"ok": True, "messages": msgs})
-            return True
-        if method == "GET" and path == "/api/chat/poll":
-            q = lambda k, d=None: (qs.get(k) or [d])[0]
-            msgs = CHAT_STORE.wait_messages(
-                after=q("after", 0), timeout=q("timeout", 20))
-            _chat_json(handler, 200, {"ok": True, "messages": msgs})
-            return True
-        if method == "GET" and path == "/api/chat/stats":
-            _chat_json(handler, 200, {"ok": True, "stats": CHAT_STORE.stats()})
-            return True
-        if method == "GET" and path.startswith("/api/chat/audio/"):
-            msg_id = path[len("/api/chat/audio/"):].strip("/")
-            got = CHAT_STORE.get_audio(msg_id)
-            if not got:
-                _chat_json(handler, 404, {"ok": False, "error": "audio not found"})
-                return True
-            data, mime = got
-            _chat_send_bytes(handler, 200, mime, data,
-                             {"Cache-Control": "private, max-age=3600"})
-            return True
-        if method == "POST" and path == "/api/chat/messages":
-            raw = _chat_read_body(handler)
-            try:
-                body = json.loads(raw.decode("utf-8")) if raw else {}
-            except Exception:
-                _chat_json(handler, 400, {"ok": False, "error": "invalid json"})
-                return True
-            text = str(body.get("text") or "").strip()
-            if not text:
-                _chat_json(handler, 400, {"ok": False, "error": "text required"})
-                return True
-            msg = CHAT_STORE.add_text(
-                text,
-                side=str(body.get("client") or body.get("side") or "phone"),
-                sender_name=str(body.get("from") or body.get("sender_name") or ""),
-            )
-            _chat_json(handler, 200, {"ok": True, "message": msg})
-            return True
-        if method == "POST" and path == "/api/chat/voice":
-            q = lambda k, d=None: (qs.get(k) or [d])[0]
-            raw = _chat_read_body(handler)
-            if not raw:
-                _chat_json(handler, 400, {"ok": False, "error": "voice data required"})
-                return True
-            mime = handler.headers.get("Content-Type") or q("mime", "application/octet-stream")
-            msg = CHAT_STORE.add_voice(
-                raw,
-                mime=mime,
-                duration=q("duration", 0),
-                side=q("client", "phone"),
-                sender_name=unquote(q("from", "")),
-            )
-            _chat_json(handler, 200, {"ok": True, "message": msg})
-            return True
-        if method == "POST" and path == "/api/chat/read":
-            raw = _chat_read_body(handler)
-            try:
-                body = json.loads(raw.decode("utf-8")) if raw else {}
-            except Exception:
-                body = {}
-            updated = CHAT_STORE.mark_read(
-                body.get("up_to") or qs.get("up_to", [0])[0],
-                reader=body.get("reader") or qs.get("reader", ["phone"])[0],
-            )
-            _chat_json(handler, 200, {"ok": True, "updated": updated})
-            return True
-    except ValueError as e:
-        _chat_json(handler, 400, {"ok": False, "error": str(e)})
-        return True
-    except Exception as e:
-        _chat_json(handler, 500, {"ok": False, "error": str(e)})
-        return True
-    _chat_json(handler, 404, {"ok": False, "error": "chat api not found"})
-    return True
-
-
-# ---------------- HTTP server ----------------
 PANEL_BACKEND = os.environ.get("PANEL_BACKEND", "127.0.0.1:3000")
 
 
@@ -947,6 +863,40 @@ class HubHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
+    def _proxy_wechat(self, method, parsed):
+        """代理设备端 wxbridge（原版微聊本地后端）的 HTTP API。"""
+        path = parsed.path
+        target = None
+        if method == "GET" and path == "/api/wechat/status":
+            target = "/api/status"
+        elif method == "GET" and path == "/api/wechat/messages":
+            target = "/api/messages"
+        elif method == "GET" and path.startswith("/api/wechat/files/"):
+            target = "/files/" + path[len("/api/wechat/files/"):]
+        elif method == "POST" and path in (
+                "/api/wechat/send_text", "/api/wechat/send_voice",
+                "/api/wechat/delete", "/api/wechat/clear"):
+            target = "/api/" + path.rsplit("/", 1)[-1]
+        if not target:
+            self._json(404, {"ok": False, "error": "wechat api not found"})
+            return
+        if parsed.query:
+            target += "?" + parsed.query
+        length = 0
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except Exception:
+            length = 0
+        if length > 1024 * 1024:
+            self._json(413, {"ok": False, "error": "payload too large"})
+            return
+        body = self.rfile.read(length) if (method == "POST" and length > 0) else None
+        if method == "POST" and body is None:
+            body = b""
+        ctype = self.headers.get("Content-Type") if body else None
+        status, rtype, data = wx_proxy(method, target, data=body, ctype=ctype)
+        self._send(status, rtype, data)
+
     def _send(self, code, ctype, body, extra_headers=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
@@ -975,9 +925,6 @@ class HubHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
-        if path.startswith("/api/chat/"):
-            handle_chat_api(self, "GET", parsed)
-            return
         if path == "/panel":
             self.send_response(302)
             self.send_header("Location", "panel/")
@@ -987,13 +934,8 @@ class HubHandler(BaseHTTPRequestHandler):
         if path.startswith("/panel/"):
             self._proxy_panel("GET")
             return
-        if path in ("/chat", "/chat/"):
-            try:
-                with open(os.path.join(STATIC_DIR, "chat.html"), "rb") as f:
-                    body = f.read()
-                self._send(200, "text/html; charset=utf-8", body)
-            except Exception as e:
-                self._send(500, "text/plain; charset=utf-8", "chat page missing: %s" % e)
+        if path.startswith("/api/wechat/"):
+            self._proxy_wechat("GET", parsed)
             return
         if path in ("/", "/index.html"):
             try:
@@ -1071,11 +1013,11 @@ class HubHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
-        if path.startswith("/api/chat/"):
-            handle_chat_api(self, "POST", parsed)
-            return
         if path.startswith("/panel/"):
             self._proxy_panel("POST")
+            return
+        if path.startswith("/api/wechat/"):
+            self._proxy_wechat("POST", parsed)
             return
         length = 0
         try:
@@ -1116,18 +1058,6 @@ class HubHandler(BaseHTTPRequestHandler):
                 r = device_call("POST", "/api/config", body, timeout=6.0)
                 poll_once(fetch_styles=True)
                 publish_mqtt_state()
-                self._json(200, r)
-            except Exception as e:
-                self._json(502, {"ok": False, "error": str(e)})
-            return
-        if path == "/api/message":
-            text = str(body.get("text") or "").strip()
-            from_ = str(body.get("from") or "").strip()
-            if not text:
-                self._json(400, {"ok": False, "error": "text required"})
-                return
-            try:
-                r = device_call("POST", "/api/message", {"text": text, "from": from_}, timeout=6.0)
                 self._json(200, r)
             except Exception as e:
                 self._json(502, {"ok": False, "error": str(e)})
@@ -1457,9 +1387,6 @@ class MCPHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
-        if path.startswith("/api/chat/"):
-            handle_chat_api(self, "POST", parsed)
-            return
         try:
             length = int(self.headers.get("Content-Length", "0") or "0")
         except Exception:
@@ -1538,9 +1465,6 @@ class MCPHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
-        if path.startswith("/api/chat/"):
-            handle_chat_api(self, "GET", parsed)
-            return
         if path == "/health":
             self._json(200, {"ok": True, "service": "xclock-mcp", "ha_bridge": bool(HA_API_BASE and HA_AUTH)})
             return
