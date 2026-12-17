@@ -1,0 +1,741 @@
+/* 设备管理板块（原 Panel 重做并按板块拆分，原生融合进小智控制台） */
+(function(){
+  'use strict';
+
+  var XZ = null, BASE = '', api = null, esc = null, $ = null, toast = null, pill = null, getHub = null;
+  var state = {
+    active: 'overview',
+    connected: false,
+    host: '',
+    filesPath: '/var/upgrade',
+    logsSource: '1',
+    repoCache: null,
+    eyes: null
+  };
+
+  var PLUGIN_META = {
+    battery: { cn: '电池守护', desc: '电池采样记录、电压/电流估算与低电关机守护' },
+    demo: { cn: '框架演示', desc: '插件框架演示与崩溃隔离测试' },
+    files: { cn: '文件管理', desc: '设备文件浏览、下载、上传与清理' },
+    lights: { cn: '灯控管理', desc: '屏幕背光、呼吸灯与按键背光控制' },
+    procs: { cn: '进程管理', desc: '设备进程清单查看与启停控制' },
+    usb: { cn: 'USB 模式', desc: 'USB 存储模式查询与重选' },
+    wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
+    eyes: { cn: '凯伦像素眼', desc: '凯伦风像素眼 SWF 风格包管理，支持应用/恢复原厂动画' }
+  };
+
+  function panelApi(path, opts){
+    var full = 'panel' + path;
+    return api(full, opts);
+  }
+  function jsonOpts(method, body){
+    return { method: method || 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body || {}) };
+  }
+  function bind(id, fn){
+    var el = $(id);
+    if(el) el.addEventListener('click', fn);
+  }
+  function busyBtn(el, on, text){
+    if(!el) return;
+    el.disabled = !!on;
+    if(on && text) el.textContent = text;
+  }
+  function fmtSize(n){
+    n = Number(n || 0);
+    if(n < 1024) return n + ' B';
+    if(n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  }
+  function fmtUptime(s){
+    s = Number(s || 0);
+    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if(d > 0) return d + '天 ' + h + '小时';
+    if(h > 0) return h + '小时 ' + m + '分';
+    return m + '分钟';
+  }
+  function fmtTime(ts){
+    if(!ts) return '--';
+    try { return new Date(Number(ts) * 1000).toLocaleString(); } catch(e){ return '--'; }
+  }
+  function setConn(on, host){
+    var p = $('devConnPill'), t = $('devConnText');
+    if(p){
+      p.textContent = on ? '已连接' : '未连接';
+      p.className = 'pill ' + (on ? 'ok' : 'bad');
+    }
+    if(t){
+      t.textContent = on
+        ? ('已连接设备 ' + (host || state.host || '') + ' · 设备管理按板块整合在控制台内')
+        : '未连接设备管理服务；请确认已安装并启动 Panel 后端 (:3000)';
+    }
+  }
+  async function ensureConnected(force){
+    if(state.connected && !force) return true;
+    var r = await panelApi('/api/status');
+    if(r.ok && r.data && !r.data.error){
+      state.connected = true;
+      if(!state.host && r.data.wifi_ip) state.host = r.data.wifi_ip;
+      setConn(true, state.host);
+      return true;
+    }
+    if(!state.host){
+      var hub = getHub ? getHub() : null;
+      if(hub && hub.device_host) state.host = hub.device_host;
+    }
+    if(!state.host){
+      var hr = await api('api/hub');
+      if(hr && hr.data && hr.data.device_host) state.host = hr.data.device_host;
+    }
+    if(state.host){
+      var c = await panelApi('/api/connect', jsonOpts('POST', { host: state.host }));
+      if(c.ok && c.data && !c.data.error && (c.data.xwebd_connected || c.data.ok === true)){
+        state.connected = true;
+        setConn(true, state.host);
+        return true;
+      }
+    }
+    state.connected = false;
+    setConn(false, state.host);
+    return false;
+  }
+
+  async function activate(){
+    setSubtab(state.active);
+    await ensureConnected(false);
+    await renderActive();
+  }
+
+  function setSubtab(name){
+    state.active = name;
+    document.querySelectorAll('#devTabs .subtab').forEach(function(b){
+      b.classList.toggle('active', b.getAttribute('data-dev') === name);
+    });
+  }
+  async function refresh(force){
+    if(force) state.connected = false;
+    await ensureConnected(force);
+    await renderActive();
+  }
+  async function renderActive(){
+    var body = $('devBody');
+    if(!body) return;
+    body.innerHTML = '<div class="dev-loading">加载中…</div>';
+    try{
+      if(!state.connected){
+        body.innerHTML = '<div class="card"><div class="dev-banner bad">设备管理服务未连接。请确认 Panel 后端已启动，并检查设备 IP 配置。</div>' +
+          '<button class="btn primary" id="devRetryConn" type="button">重新连接</button></div>';
+        bind('devRetryConn', function(){ refresh(true); });
+        return;
+      }
+      if(state.active === 'overview') await renderOverview();
+      else if(state.active === 'plugins') await renderPlugins();
+      else if(state.active === 'assistant') await renderAssistant();
+      else if(state.active === 'files') await renderFiles();
+      else if(state.active === 'logs') await renderLogs();
+      else if(state.active === 'processes') await renderProcesses();
+      else if(state.active === 'system') await renderSystem();
+    }catch(e){
+      body.innerHTML = '<div class="card"><div class="dev-banner bad">加载失败：' + esc(e && e.message || e) + '</div></div>';
+    }
+  }
+
+  /* ==================== 设备状态 ==================== */
+  async function renderOverview(){
+    var rs = await Promise.all([
+      panelApi('/api/status'),
+      panelApi('/api/plugin/battery/status'),
+      panelApi('/api/xwebd/diag')
+    ]);
+    var st = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
+    var bt = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
+    var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
+    var body = $('devBody');
+    var items = [
+      ['设备型号', st.model || '--'],
+      ['CPU', st.cpu || '--'],
+      ['内核', (st.kernel || '--').split(' ').slice(0, 3).join(' ')],
+      ['CPU 占用', (st.cpu_usage != null ? st.cpu_usage + '%' : '--')],
+      ['WiFi', st.wifi_connected ? ('已连接 ' + (st.wifi_ip || '')) : '未连接'],
+      ['运行时间', fmtUptime(st.uptime_s)],
+      ['内存', st.mem_total_kb ? (Math.round(st.mem_free_kb / 1024 * 10) / 10 + ' MB / ' + Math.round(st.mem_total_kb / 1024) + ' MB 可用') : '--'],
+      ['存储', st.disk_total_kb ? (Math.round(st.disk_free_kb / 1024 * 10) / 10 + ' MB 可用 / ' + Math.round(st.disk_total_kb / 1024) + ' MB') : '--'],
+      ['电量', (st.battery_cap != null ? st.battery_cap + '%' : '--')],
+      ['语音助手', st.assistant_running ? ('运行中 ' + (st.assistant_version || '')) : (st.assistant_installed ? '未运行' : '未安装')]
+    ];
+    var statsHtml = items.map(function(x){
+      return '<div class="dev-stat"><div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div></div>';
+    }).join('');
+    var batteryHtml = '';
+    if(bt.voltage_uv){
+      var v = (bt.voltage_uv / 1000000).toFixed(2) + ' V';
+      var i = (Math.abs(bt.current_ua || 0) / 1000).toFixed(0) + ' mA';
+      batteryHtml = '<div class="dev-line"><span>电池状态</span><b>' + (bt.charging ? '充电中' : '放电/待机') + ' · ' + esc(v) + ' · ' + esc(i) + '</b></div>' +
+        (bt.est_full_mah ? '<div class="dev-line"><span>估算容量</span><b>' + esc(bt.est_full_mah) + ' mAh</b></div>' : '') +
+        (bt.charging && bt.est_charge_min > 0 ? '<div class="dev-line"><span>预计充满</span><b>' + Math.floor(bt.est_charge_min / 60) + ' 小时 ' + (bt.est_charge_min % 60) + ' 分</b></div>' : '') +
+        (!bt.charging && bt.est_remain_min > 0 ? '<div class="dev-line"><span>预计可用</span><b>' + Math.floor(bt.est_remain_min / 60) + ' 小时 ' + (bt.est_remain_min % 60) + ' 分</b></div>' : '');
+    }
+    var diagHtml = '';
+    if(diag.items && diag.items.length){
+      diagHtml = '<ul class="diag-list">' + diag.items.map(function(it){
+        return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || (it.ok ? '正常' : '异常')) + '</b></li>';
+      }).join('') + '</ul>';
+    }else{
+      diagHtml = '<div class="sub">暂无自检数据</div>';
+    }
+    body.innerHTML =
+      '<div class="dev-two">' +
+        '<div class="card dev-card">' +
+          '<div class="card-head"><h2>设备状态</h2><span class="hint">来源：xwebd / Panel</span></div>' +
+          '<div class="dev-grid">' + statsHtml + '</div>' +
+          '<div style="margin-top:14px">' + batteryHtml + '</div>' +
+        '</div>' +
+        '<div class="card dev-card">' +
+          '<div class="card-head"><h2>快捷操作</h2></div>' +
+          '<div class="inline-actions">' +
+            '<button class="btn primary sm" id="devOvRefresh" type="button">刷新状态</button>' +
+            '<button class="btn sm" id="devOvCleanup" type="button">清理垃圾文件</button>' +
+            '<button class="btn sm ghost" id="devOvGoPlugins" type="button">插件与表情包</button>' +
+            '<button class="btn sm ghost" id="devOvGoLogs" type="button">查看日志</button>' +
+          '</div>' +
+          '<div class="card-head" style="margin-top:16px"><h3>xwebd 自检</h3><span class="hint">' + esc(diag.summary || '') + '</span></div>' +
+          diagHtml +
+        '</div>' +
+      '</div>';
+    bind('devOvRefresh', function(){ renderActive(); });
+    bind('devOvCleanup', async function(){
+      if(!confirm('确定清理设备垃圾文件？将清理日志/旧版本备份/临时上传文件，不会删除 sair、xwebd、test.sh。')) return;
+      var r = await panelApi('/api/files/cleanup', jsonOpts('POST', {}));
+      if(r.ok && !r.data.error){
+        toast('清理完成' + (r.data.cleaned_files ? '，清理 ' + r.data.cleaned_files + ' 个文件' : ''));
+        renderActive();
+      }else toast('清理失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    bind('devOvGoPlugins', function(){ setSubtab('plugins'); renderActive(); });
+    bind('devOvGoLogs', function(){ setSubtab('logs'); renderActive(); });
+  }
+
+  /* ==================== 插件与表情包 ==================== */
+  async function renderPlugins(forceRepo){
+    var rs = await Promise.all([
+      panelApi('/api/plugins'),
+      panelApi('/api/plugins/repo' + (forceRepo ? '?refresh=1' : '')),
+      panelApi('/api/plugin/eyes/status')
+    ]);
+    var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
+    var installed = installedDoc.plugins || [];
+    var repo = (rs[1].data && !rs[1].data.error) ? rs[1].data : null;
+    var repoErr = (rs[1].data && rs[1].data.error) || (!rs[1].ok ? '无法连接插件仓库' : '');
+    var eyes = (rs[2].data && !rs[2].data.error) ? rs[2].data : null;
+    state.eyes = eyes;
+    var installedMap = {};
+    installed.forEach(function(p){ installedMap[p.name] = p; });
+
+    var installedHtml = installed.length ? '<div class="plugin-grid">' + installed.map(function(p){
+      var meta = PLUGIN_META[p.name] || { cn: p.name, desc: '设备插件' };
+      var statusPill = p.disabled ? pill('已停用','bad') : (p.online ? pill('运行中','ok') : pill('离线','warn'));
+      var extra = '';
+      if(p.name === 'eyes' && eyes){
+        extra = '<div class="plugin-detail">当前风格：<b>' + esc(eyes.style || '原厂') + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
+          (eyes.merged ? ' · 目录合并生效' : '') + '<br>可用风格：' + esc((eyes.styles || []).join(', ') || '无') + '</div>' +
+          '<div class="plugin-actions">' +
+            '<button class="btn sm primary" data-eyes-apply="karen" type="button">应用凯伦风格</button>' +
+            '<button class="btn sm" data-eyes-reset="1" type="button">恢复原厂动画</button>' +
+          '</div>';
+      }
+      return '<div class="plugin-card">' +
+        '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '</h3>' +
+        '<div class="plugin-meta">' + esc(meta.desc) + '</div>' +
+        '<div class="plugin-tags">' +
+          (p.pid ? '<span class="pill muted">PID ' + esc(p.pid) + '</span>' : '') +
+          (p.mem_kb ? '<span class="pill muted">' + esc(p.mem_kb) + ' KB</span>' : '') +
+          (p.restarts ? '<span class="pill warn">重启 ' + esc(p.restarts) + ' 次</span>' : '') +
+        '</div>' + extra +
+        '<div class="plugin-actions">' +
+          '<button class="btn sm" data-plugin-restart="' + esc(p.name) + '" type="button">重启</button>' +
+          '<button class="btn sm danger" data-plugin-remove="' + esc(p.name) + '" type="button">卸载</button>' +
+        '</div>' +
+      '</div>';
+    }).join('') + '</div>' : '<div class="sub">暂无已安装插件</div>';
+
+    var repoHtml = '';
+    if(repo && repo.plugins && repo.plugins.length){
+      repoHtml = '<div class="plugin-grid">' + repo.plugins.map(function(p){
+        var mf = p.manifest || {};
+        var isInstalled = !!(installedMap[p.plugin_name || p.id]);
+        var typeLabel = p.type === 'eyes_style' ? '表情包风格包' : 'xwplug 插件';
+        var tags = ['v' + (p.version || '--'), typeLabel];
+        if(p.files_count) tags.push(p.files_count + ' 个动画');
+        if(p.stickers_count) tags.push(p.stickers_count + ' 张表情包');
+        if(p.size) tags.push(fmtSize(p.size));
+        var stickers = (mf.stickers || []);
+        var stickerHtml = '';
+        if(stickers.length){
+          stickerHtml = '<details class="plugin-detail"><summary style="cursor:pointer;font-weight:700;color:var(--accent)">查看 ' + stickers.length + ' 张像素眼表情包预览</summary>' +
+            '<div class="sticker-grid">' + stickers.map(function(s){
+              var name = String(s.path || '').split('/').pop();
+              var label = name.replace(/\.[^.]+$/, '');
+              var rel = p.id + '/' + s.path;
+              return '<div class="sticker"><img loading="lazy" alt="' + esc(label) + '" src="' + BASE + 'panel/api/plugins/repo/asset?path=' + encodeURIComponent(rel) + '"><span>' + esc(label) + '</span></div>';
+            }).join('') + '</div></details>';
+        }
+        return '<div class="plugin-card' + (isInstalled ? ' installed-yes' : '') + '">' +
+          '<h3>' + esc(p.name || p.id) + ' ' + (isInstalled ? pill('已安装','ok') : pill('未安装','muted')) + '</h3>' +
+          '<div class="plugin-tags">' + tags.map(function(t){ return '<span class="pill muted">' + esc(t) + '</span>'; }).join('') + '</div>' +
+          '<div class="plugin-meta">' + esc(p.description || mf.description || '') + '</div>' +
+          stickerHtml +
+          '<div class="plugin-actions">' +
+            '<button class="btn sm primary" data-repo-install="' + esc(p.id) + '" type="button">' + (isInstalled ? '更新 / 重新安装' : '安装到设备') + '</button>' +
+          '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+    }else{
+      repoHtml = '<div class="dev-banner warn">' + esc(repoErr || '插件仓库暂无可安装插件') + '</div>';
+    }
+
+    var body = $('devBody');
+    body.innerHTML =
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>已安装插件</h2><div class="inline-actions"><span class="hint">xwebd 插件网关</span><button class="btn sm ghost" id="devPlgRefresh" type="button">刷新</button></div></div>' +
+        '<div id="devEyesStatus"></div>' +
+        installedHtml +
+      '</div>' +
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint">' +
+          esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
+        '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
+        '<div class="dev-banner info">表情包风格包与 xwplug 插件统一在这里安装/更新；安装后可直接应用凯伦像素眼风格，18 张表情包也可在下方展开预览。</div>' +
+        repoHtml +
+      '</div>';
+
+    bind('devPlgRefresh', function(){ renderActive(); });
+    bind('devRepoRefresh', function(){ renderPlugins(true); });
+    body.querySelectorAll('[data-plugin-restart]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var name = btn.getAttribute('data-plugin-restart');
+        busyBtn(btn, true, '重启中…');
+        var r = await panelApi('/api/plugins/restart', jsonOpts('POST', {name:name}));
+        busyBtn(btn, false, '重启');
+        if(r.ok && !r.data.error){ toast('已重启插件 ' + name); renderActive(); }
+        else toast('重启失败：' + ((r.data && r.data.error) || '未知错误'));
+      });
+    });
+    body.querySelectorAll('[data-plugin-remove]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var name = btn.getAttribute('data-plugin-remove');
+        if(!confirm('确定卸载插件「' + name + '」？')) return;
+        busyBtn(btn, true, '卸载中…');
+        var r = await panelApi('/api/plugins/remove', jsonOpts('POST', {name:name}));
+        busyBtn(btn, false, '卸载');
+        if(r.ok && !r.data.error){ toast('已卸载插件 ' + name); renderActive(); }
+        else toast('卸载失败：' + ((r.data && r.data.error) || '未知错误'));
+      });
+    });
+    body.querySelectorAll('[data-eyes-apply]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var style = btn.getAttribute('data-eyes-apply');
+        busyBtn(btn, true, '应用中…');
+        var r = await panelApi('/api/plugin/eyes/apply', jsonOpts('POST', {style:style}));
+        busyBtn(btn, false, '应用凯伦风格');
+        if(r.ok && !r.data.error && r.data.ok !== false){ toast('已应用像素眼风格：' + (r.data.style || style)); renderActive(); }
+        else toast('应用失败：' + ((r.data && r.data.error) || '未知错误'));
+      });
+    });
+    body.querySelectorAll('[data-eyes-reset]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        if(!confirm('确定恢复原厂动画？将卸载当前像素眼风格挂载。')) return;
+        busyBtn(btn, true, '恢复中…');
+        var r = await panelApi('/api/plugin/eyes/reset', jsonOpts('POST', {}));
+        busyBtn(btn, false, '恢复原厂动画');
+        if(r.ok && !r.data.error && r.data.ok !== false){ toast('已恢复原厂动画'); renderActive(); }
+        else toast('恢复失败：' + ((r.data && r.data.error) || '未知错误'));
+      });
+    });
+    body.querySelectorAll('[data-repo-install]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var id = btn.getAttribute('data-repo-install');
+        if(!confirm('确定从插件仓库安装/更新「' + id + '」到设备？')) return;
+        var oldText = btn.textContent;
+        busyBtn(btn, true, '安装中，请稍候…');
+        var r = await panelApi('/api/plugins/repo/install', jsonOpts('POST', {id:id}));
+        busyBtn(btn, false, oldText);
+        if(r.ok && r.data && r.data.ok){
+          toast('安装完成：' + id + (r.data.style ? '（风格 ' + r.data.style + ' 已应用）' : ''));
+          renderPlugins(false);
+        }else{
+          toast('安装失败：' + ((r.data && r.data.error) || ('HTTP ' + r.status)));
+        }
+      });
+    });
+  }
+
+  /* ==================== 语音助手 ==================== */
+  async function renderAssistant(){
+    var rs = await Promise.all([
+      panelApi('/api/assistant/status'),
+      panelApi('/api/assistant/config'),
+      panelApi('/api/plugin/wakecfg/config')
+    ]);
+    var st = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
+    var cfg = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
+    var wake = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
+    var wakeOk = !!(wake && wake.available !== false && wake.main_word !== undefined);
+    var listening = cfg.listening_mode || 'autostop';
+    var volume = (cfg.volume != null && cfg.volume >= 0) ? cfg.volume : 20;
+    var body = $('devBody');
+    body.innerHTML =
+      '<div class="dev-two">' +
+        '<div class="card dev-card">' +
+          '<div class="card-head"><h2>语音助手状态</h2>' + (st.running ? pill('运行中','ok') : pill('未运行','warn')) + '</div>' +
+          '<div class="dev-line"><span>版本</span><b>' + esc(st.version || '--') + '</b></div>' +
+          '<div class="dev-line"><span>状态</span><b>' + esc(st.state || '--') + '</b></div>' +
+          '<div class="dev-line"><span>PID</span><b>' + esc(st.pid || '--') + '</b></div>' +
+          '<div class="dev-line"><span>会话服务</span><b>' + esc(st.ws_url || '--') + '</b></div>' +
+          '<div class="inline-actions" style="margin-top:12px">' +
+            '<button class="btn sm" id="devAsstWake" type="button">唤醒助手</button>' +
+            '<button class="btn sm" id="devAsstAbort" type="button">中止对话</button>' +
+            '<button class="btn sm ghost" id="devAsstRefresh" type="button">刷新</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card dev-card">' +
+          '<div class="card-head"><h2>基础设置</h2><span class="hint">保存后立即写入设备配置</span></div>' +
+          '<div class="dev-form-grid">' +
+            '<label class="cfg-field">监听模式<select id="devAsstMode">' +
+              '<option value="autostop"' + (listening === 'autostop' ? ' selected' : '') + '>AutoStop 一问一答</option>' +
+              '<option value="realtime"' + (listening === 'realtime' ? ' selected' : '') + '>Realtime 实时打断</option>' +
+            '</select></label>' +
+            '<label class="cfg-field">监听超时（秒）<input id="devAsstListen" type="number" min="5" max="120" value="' + esc(Math.round((cfg.listen_timeout || 30000) / 1000)) + '"></label>' +
+            '<label class="cfg-field">冷却时间（秒）<input id="devAsstCooldown" type="number" min="1" max="30" value="' + esc(Math.round((cfg.wakeup_cooldown || 3000) / 1000)) + '"></label>' +
+            '<label class="cfg-field">息屏空闲（秒）<input id="devAsstScreenOff" type="number" min="0" max="3600" value="' + esc(cfg.screen_off_idle_sec != null ? cfg.screen_off_idle_sec : 0) + '"></label>' +
+          '</div>' +
+          '<div class="cfg-field" style="margin-top:12px">音量' +
+            '<div class="dev-range"><input id="devAsstVolume" type="range" min="0" max="40" step="2" value="' + esc(volume) + '"><output id="devAsstVolumeOut">' + esc(volume) + '</output></div>' +
+          '</div>' +
+          '<div class="inline-actions" style="margin-top:12px"><button class="btn primary sm" id="devAsstSave" type="button">保存助手设置</button></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>唤醒词设置</h2><span class="hint">' + (wakeOk ? '修改后需重启设备生效' : '未检测到 wakecfg 插件') + '</span></div>' +
+        (wakeOk ?
+          '<div class="dev-form-grid">' +
+            '<label class="cfg-field">主唤醒词<input id="devWakeMain" type="text" value="' + esc(wake.main_word || '') + '"></label>' +
+            '<label class="cfg-field">主阈值<input id="devWakeMainTh" type="text" value="' + esc(wake.main_thresh || '') + '"></label>' +
+            '<label class="cfg-field">自定义唤醒词（逗号分隔）<input id="devWakeCustom" type="text" value="' + esc(wake.custom_words || '') + '"></label>' +
+            '<label class="cfg-field">自定义阈值（逗号分隔）<input id="devWakeCustomTh" type="text" value="' + esc(wake.custom_thresh || '') + '"></label>' +
+          '</div>' +
+          '<div class="inline-actions" style="margin-top:12px"><button class="btn sm primary" id="devWakeSave" type="button">保存唤醒词</button></div>'
+          : '<div class="dev-banner warn">设备端未安装 wakecfg 插件，可在「插件与表情包」板块安装。</div>') +
+      '</div>';
+    var volEl = $('devAsstVolume'), volOut = $('devAsstVolumeOut');
+    if(volEl && volOut) volEl.addEventListener('input', function(){ volOut.textContent = volEl.value; });
+    bind('devAsstRefresh', function(){ renderActive(); });
+    bind('devAsstWake', async function(){
+      var r = await panelApi('/api/assistant/wakeup', jsonOpts('POST', {}));
+      if(r.ok && !r.data.error) toast('已发送唤醒指令'); else toast('唤醒失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    bind('devAsstAbort', async function(){
+      var r = await panelApi('/api/assistant/abort', jsonOpts('POST', {}));
+      if(r.ok && !r.data.error) toast('已中止当前对话'); else toast('操作失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    bind('devAsstSave', async function(){
+      var btn = $('devAsstSave');
+      var payload = {
+        listening_mode: $('devAsstMode').value,
+        volume: Number($('devAsstVolume').value),
+        listen_timeout: Number($('devAsstListen').value) * 1000,
+        wakeup_cooldown: Number($('devAsstCooldown').value) * 1000,
+        screen_off_idle_sec: Number($('devAsstScreenOff').value)
+      };
+      busyBtn(btn, true, '保存中…');
+      var r = await panelApi('/api/assistant/config', jsonOpts('PUT', payload));
+      busyBtn(btn, false, '保存助手设置');
+      if(r.ok && !r.data.error){ toast('助手设置已保存'); renderActive(); }
+      else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    bind('devWakeSave', async function(){
+      var btn = $('devWakeSave');
+      var payload = {
+        main_word: ($('devWakeMain').value || '').trim(),
+        main_thresh: ($('devWakeMainTh').value || '').trim(),
+        custom_words: ($('devWakeCustom').value || '').trim(),
+        custom_thresh: ($('devWakeCustomTh').value || '').trim()
+      };
+      busyBtn(btn, true, '保存中…');
+      var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', payload));
+      busyBtn(btn, false, '保存唤醒词');
+      if(r.ok && r.data && r.data.ok !== false && !r.data.error){ toast('唤醒词已保存，重启设备后生效'); }
+      else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+  }
+
+  /* ==================== 文件 ==================== */
+  async function renderFiles(){
+    var r = await panelApi('/api/files?path=' + encodeURIComponent(state.filesPath));
+    var data = (r.data && !r.data.error) ? r.data : {};
+    if(r.data && r.data.error){
+      state.filesPath = '/var/upgrade';
+      r = await panelApi('/api/files?path=' + encodeURIComponent(state.filesPath));
+      data = (r.data && !r.data.error) ? r.data : {};
+    }
+    var files = data.files || [];
+    var rows = files.map(function(f){
+      var full = (state.filesPath.replace(/\/+$/, '') + '/' + f.name).replace(/\/+/g, '/');
+      var nameCell = f.is_dir
+        ? '<button class="link-btn" data-dir="' + esc(full) + '" type="button">📁 ' + esc(f.name) + '</button>'
+        : '<a href="' + BASE + 'panel/api/files/download?path=' + encodeURIComponent(full) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a>';
+      return '<tr>' +
+        '<td class="file-name">' + nameCell + '</td>' +
+        '<td class="num">' + (f.is_dir ? '目录' : esc(fmtSize(f.size))) + '</td>' +
+        '<td class="num">' + esc(fmtTime(f.mtime)) + '</td>' +
+        '<td class="num">' + (f.is_dir ? '' : '<button class="btn sm danger" data-del-file="' + esc(full) + '" type="button">删除</button>') + '</td>' +
+      '</tr>';
+    }).join('');
+    var body = $('devBody');
+    body.innerHTML =
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>设备文件</h2><span class="hint">仅允许 /var/upgrade 等安全目录</span></div>' +
+        '<div class="inline-actions" style="margin-bottom:12px">' +
+          '<input id="devFilePath" type="text" value="' + esc(state.filesPath) + '" style="flex:1 1 240px;min-width:0;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:9px 11px;font-size:13px;outline:none">' +
+          '<button class="btn sm primary" id="devFileGo" type="button">前往</button>' +
+          '<button class="btn sm" id="devFileUp" type="button">上一级</button>' +
+          '<button class="btn sm ghost" id="devFileRefresh" type="button">刷新</button>' +
+        '</div>' +
+        '<div class="inline-actions" style="margin-bottom:12px">' +
+          '<input id="devFileInput" type="file" style="font-size:12px;color:var(--dim)">' +
+          '<button class="btn sm" id="devFileUpload" type="button">上传到当前目录</button>' +
+        '</div>' +
+        '<div class="table-wrap"><table class="dev-table"><thead><tr><th>名称</th><th style="text-align:right">大小</th><th style="text-align:right">修改时间</th><th style="text-align:right">操作</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="4" style="color:var(--dim);text-align:center;padding:18px">空目录</td></tr>') +
+        '</tbody></table></div>' +
+      '</div>';
+    function goto(p){ state.filesPath = p || '/var/upgrade'; renderActive(); }
+    bind('devFileGo', function(){ goto(($('devFilePath').value || '').trim() || '/var/upgrade'); });
+    bind('devFileUp', function(){
+      var p = state.filesPath.replace(/\/+$/, '');
+      var i = p.lastIndexOf('/');
+      goto(i > 0 ? p.slice(0, i) : '/');
+    });
+    bind('devFileRefresh', function(){ renderActive(); });
+    bind('devFileUpload', async function(){
+      var inp = $('devFileInput'), btn = $('devFileUpload');
+      if(!inp || !inp.files || !inp.files.length){ toast('请先选择文件'); return; }
+      var file = inp.files[0];
+      var fd = new FormData();
+      fd.append('file', file, file.name);
+      busyBtn(btn, true, '上传中…');
+      try{
+        var resp = await fetch(BASE + 'panel/api/files/upload?path=' + encodeURIComponent(state.filesPath), { method:'POST', body: fd });
+        var text = await resp.text();
+        var jd = {};
+        try{ jd = text ? JSON.parse(text) : {}; }catch(e){ jd = {error:text}; }
+        if(!resp.ok || jd.error) throw new Error(jd.error || ('HTTP ' + resp.status));
+        toast('上传成功：' + file.name);
+        renderActive();
+      }catch(e){
+        busyBtn(btn, false, '上传到当前目录');
+        toast('上传失败：' + e.message);
+      }
+    });
+    body.querySelectorAll('[data-dir]').forEach(function(b){
+      b.addEventListener('click', function(){ goto(b.getAttribute('data-dir')); });
+    });
+    body.querySelectorAll('[data-del-file]').forEach(function(b){
+      b.addEventListener('click', async function(){
+        var fp = b.getAttribute('data-del-file');
+        if(!confirm('确定删除文件？\n' + fp)) return;
+        busyBtn(b, true, '删除中…');
+        var rr = await api('panel/api/files/download?path=' + encodeURIComponent(fp), {method:'DELETE'});
+        if(rr.ok && (!rr.data || !rr.data.error)){ toast('已删除'); renderActive(); }
+        else { busyBtn(b, false, '删除'); toast('删除失败：' + ((rr.data && rr.data.error) || '未知错误')); }
+      });
+    });
+  }
+
+  /* ==================== 日志 ==================== */
+  async function renderLogs(){
+    var body = $('devBody');
+    var src = state.logsSource;
+    var r;
+    if(src === 'panel'){
+      r = await panelApi('/api/panel/logs?lines=80');
+    }else{
+      r = await panelApi('/api/logs?lines=80&source=' + encodeURIComponent(src));
+    }
+    var data = (r.data && !r.data.error) ? r.data : {};
+    var lines = [];
+    if(Array.isArray(data.logs)){
+      lines = data.logs.map(function(x){ return typeof x === 'string' ? x : ('[' + (x.level || '') + '] ' + (x.text || '')); });
+    }else if(Array.isArray(data.lines)){
+      lines = data.lines;
+    }
+    body.innerHTML =
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>日志</h2>' +
+          '<div class="inline-actions">' +
+            '<select id="devLogSource" style="background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:7px 10px;font-size:12.5px">' +
+              '<option value="1"' + (src === '1' ? ' selected' : '') + '>助手日志 (sair)</option>' +
+              '<option value="2"' + (src === '2' ? ' selected' : '') + '>系统日志 (xwebd)</option>' +
+              '<option value="panel"' + (src === 'panel' ? ' selected' : '') + '>Panel 日志</option>' +
+            '</select>' +
+            '<button class="btn sm" id="devLogRefresh" type="button">刷新</button>' +
+          '</div>' +
+        '</div>' +
+        (r.data && r.data.error ? '<div class="dev-banner bad">' + esc(r.data.error) + '</div>' : '') +
+        '<pre class="log-pre">' + esc(lines.join('\n') || '暂无日志') + '</pre>' +
+      '</div>';
+    var sel = $('devLogSource');
+    if(sel) sel.addEventListener('change', function(){ state.logsSource = sel.value; renderActive(); });
+    bind('devLogRefresh', function(){ renderActive(); });
+  }
+
+  /* ==================== 进程 ==================== */
+  async function renderProcesses(){
+    var r = await panelApi('/api/processes');
+    var data = (r.data && !r.data.error) ? r.data : {};
+    var procs = (data.processes || []).slice().sort(function(a, b){ return (b.rss || 0) - (a.rss || 0); });
+    var rows = procs.map(function(p){
+      return '<tr>' +
+        '<td class="file-name">' + esc(p.name || '--') + '</td>' +
+        '<td class="num">' + esc(p.pid || '--') + '</td>' +
+        '<td class="num">' + (p.rss ? esc(fmtSize((p.rss || 0) * 1024)) : '--') + '</td>' +
+        '<td>' + (p.running ? pill('运行中','ok') : pill('未运行','muted')) + '</td>' +
+        '<td>' + esc(p.category || '--') + '</td>' +
+        '<td>' + esc(p.desc || '--') + '</td>' +
+      '</tr>';
+    }).join('');
+    $('devBody').innerHTML =
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>设备进程</h2><div class="inline-actions"><span class="hint">按内存占用排序 · ' + procs.length + ' 个进程</span><button class="btn sm ghost" id="devProcRefresh" type="button">刷新</button></div></div>' +
+        '<div class="table-wrap"><table class="dev-table"><thead><tr><th>进程</th><th style="text-align:right">PID</th><th style="text-align:right">内存</th><th>状态</th><th>分类</th><th>说明</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="6" style="color:var(--dim);text-align:center;padding:18px">暂无进程数据</td></tr>') +
+        '</tbody></table></div>' +
+      '</div>';
+    bind('devProcRefresh', function(){ renderActive(); });
+  }
+
+  /* ==================== 系统与服务 ==================== */
+  async function renderSystem(){
+    var rs = await Promise.all([
+      panelApi('/api/xwebd/version'),
+      panelApi('/api/xwebd/config'),
+      panelApi('/api/xwebd/diag'),
+      panelApi('/api/services'),
+      panelApi('/api/assistant/env')
+    ]);
+    var ver = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
+    var xcfg = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
+    var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
+    var svcs = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
+    var aenv = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
+    var diagHtml = (diag.items || []).map(function(it){
+      return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || '') + '</b></li>';
+    }).join('');
+    var envHtml = (aenv.items || []).map(function(it){
+      return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || '') + '</b></li>';
+    }).join('');
+    function svcRow(label, key, obj){
+      if(!obj) return '';
+      var on = obj.running != null ? obj.running : (obj.enabled != null ? obj.enabled : obj.deployed);
+      var canToggle = (key === 'led' || key === 'key_backlight' || key === 'audio_precache' || key === 'usb_lun');
+      var shown = key === 'led' ? obj.enabled : (key === 'key_backlight' ? obj.enabled : (key === 'audio_precache' ? obj.enabled : (key === 'usb_lun' ? obj.enabled : on)));
+      return '<div class="dev-toggle-row"><span>' + esc(label) + ' ' + (shown ? pill('开启','ok') : pill('关闭','muted')) + '</span>' +
+        (canToggle ? '<input class="dev-switch" type="checkbox" data-svc-toggle="' + esc(key) + '"' + (shown ? ' checked' : '') + '>' : '') + '</div>';
+    }
+    var svcHtml = [
+      svcRow('xwebd 面板内核', 'xwebd', svcs.xwebd),
+      svcRow('语音助手 sair', 'sair', svcs.sair),
+      svcRow('呼吸灯', 'led', svcs.led),
+      svcRow('按键背光', 'key_backlight', svcs.key_backlight),
+      svcRow('USB 存储卡', 'usb_lun', svcs.usb_lun),
+      svcRow('音频预缓存', 'audio_precache', svcs.audio_precache)
+    ].join('');
+    $('devBody').innerHTML =
+      '<div class="dev-two even">' +
+        '<div class="card dev-card">' +
+          '<div class="card-head"><h2>xwebd 内核</h2><span class="hint">v' + esc(ver.version || '--') + '</span></div>' +
+          '<div class="dev-form-grid">' +
+            '<label class="cfg-field">日志采集级别<select id="devXwebdLog">' +
+              ['', 'DEBUG', 'INFO', 'WARN', 'ERROR'].map(function(lv){
+                var label = lv ? lv : '全部';
+                return '<option value="' + lv + '"' + ((xcfg.log_level || '') === lv ? ' selected' : '') + '>' + label + '</option>';
+              }).join('') +
+            '</select></label>' +
+            '<label class="cfg-field">上传大小限制（MB）<input id="devXwebdUpload" type="number" min="1" max="100" value="' + esc(xcfg.upload_max_mb != null ? xcfg.upload_max_mb : 10) + '"></label>' +
+          '</div>' +
+          '<div class="inline-actions" style="margin-top:12px"><button class="btn sm primary" id="devXwebdSave" type="button">保存内核配置</button></div>' +
+          '<div class="card-head" style="margin-top:16px"><h3>自检</h3><span class="hint">' + esc(diag.summary || '') + '</span></div>' +
+          '<ul class="diag-list">' + (diagHtml || '<li><span>暂无自检数据</span></li>') + '</ul>' +
+        '</div>' +
+        '<div class="card dev-card">' +
+          '<div class="card-head"><h2>服务开关</h2></div>' +
+          '<div class="dev-toggle-list">' + svcHtml + '</div>' +
+          '<div class="card-head" style="margin-top:16px"><h3>助手运行环境自检</h3><span class="hint">' + esc(aenv.summary || '') + '</span></div>' +
+          '<ul class="diag-list">' + (envHtml || '<li><span>暂无自检数据</span></li>') + '</ul>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>设备维护</h2><span class="hint">危险操作需要确认</span></div>' +
+        '<div class="inline-actions">' +
+          '<button class="btn sm" id="devSysCleanup" type="button">清理垃圾文件</button>' +
+          '<button class="btn sm danger" id="devSysReboot" type="button">重启设备</button>' +
+          '<button class="btn sm danger" id="devSysPoweroff" type="button">关机</button>' +
+        '</div>' +
+      '</div>';
+    bind('devXwebdSave', async function(){
+      var btn = $('devXwebdSave');
+      var payload = { log_level: $('devXwebdLog').value, upload_max_mb: Number($('devXwebdUpload').value) || 10 };
+      busyBtn(btn, true, '保存中…');
+      var r = await panelApi('/api/xwebd/config', jsonOpts('PUT', payload));
+      busyBtn(btn, false, '保存内核配置');
+      if(r.ok && !r.data.error){ toast('xwebd 配置已保存'); renderActive(); }
+      else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    $('devBody').querySelectorAll('[data-svc-toggle]').forEach(function(sw){
+      sw.addEventListener('change', async function(){
+        var key = sw.getAttribute('data-svc-toggle');
+        var on = sw.checked;
+        var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:key, action: on ? 'enable' : 'disable'}));
+        if(r.ok && !r.data.error){ toast((on ? '已开启 ' : '已关闭 ') + key); renderActive(); }
+        else { sw.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
+      });
+    });
+    bind('devSysCleanup', async function(){
+      if(!confirm('确定清理设备垃圾文件？不会删除 sair、xwebd、test.sh 等核心文件。')) return;
+      var r = await panelApi('/api/files/cleanup', jsonOpts('POST', {}));
+      if(r.ok && !r.data.error){ toast('清理完成' + (r.data.cleaned_files ? '，清理 ' + r.data.cleaned_files + ' 个文件' : '')); }
+      else toast('清理失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    bind('devSysReboot', async function(){
+      if(!confirm('确定重启设备？设备将短暂离线。')) return;
+      if(!confirm('再次确认：立即重启设备？')) return;
+      var r = await panelApi('/api/reboot', jsonOpts('POST', {}));
+      if(r.ok && !r.data.error) toast('已发送重启指令'); else toast('重启失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    bind('devSysPoweroff', async function(){
+      if(!confirm('确定关机？设备将完全断电。')) return;
+      if(!confirm('再次确认：立即关机？')) return;
+      var r = await panelApi('/api/poweroff', jsonOpts('POST', {}));
+      if(r.ok && !r.data.error) toast('已发送关机指令'); else toast('关机失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+  }
+
+  function init(ctx){
+    XZ = ctx;
+    BASE = ctx.base;
+    api = ctx.api;
+    esc = ctx.esc;
+    $ = ctx.$;
+    toast = ctx.toast;
+    pill = ctx.pill;
+    getHub = ctx.getHub;
+    document.querySelectorAll('#devTabs .subtab').forEach(function(b){
+      b.addEventListener('click', function(){
+        setSubtab(b.getAttribute('data-dev'));
+        renderActive();
+      });
+    });
+    var rb = $('devRefreshBtn');
+    if(rb) rb.addEventListener('click', function(){ refresh(true); });
+  }
+
+  window.XZDevice = { init: init, activate: activate };
+})();

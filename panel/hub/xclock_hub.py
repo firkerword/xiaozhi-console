@@ -937,6 +937,17 @@ class HubHandler(BaseHTTPRequestHandler):
         if path.startswith("/api/wechat/"):
             self._proxy_wechat("GET", parsed)
             return
+        if path in ("/style.css", "/app.js", "/device.js"):
+            name = path[1:]
+            try:
+                with open(os.path.join(STATIC_DIR, name), "rb") as f:
+                    body = f.read()
+                ctype = ("text/css; charset=utf-8" if name.endswith(".css")
+                         else "application/javascript; charset=utf-8")
+                self._send(200, ctype, body)
+            except Exception as e:
+                self._send(404, "text/plain; charset=utf-8", "asset missing: %s" % e)
+            return
         if path in ("/", "/index.html"):
             try:
                 with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:

@@ -1,7 +1,7 @@
-name: "小智控制台（时钟 · 微聊 · Panel）"
-version: "1.0.14"
+name: "小智控制台（时钟 · 微聊 · 设备管理）"
+version: "1.0.15"
 slug: "xiaozhi_console"
-description: "统一控制界面：待机时钟与风格设置 + 设备本地微聊 + 小智 Panel 设备管理，一个侧边栏全部搞定"
+description: "统一控制台：待机时钟与风格设置 + 设备本地微聊 + 按板块整合的设备管理（状态/插件表情包/助手/文件/日志/进程/系统）"
 url: "https://github.com/firkerword/xiaozhi-console"
 arch:
   - aarch64

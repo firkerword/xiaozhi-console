@@ -30,6 +30,7 @@ import shutil
 import uuid
 import io
 import queue
+import mimetypes
 
 logger = logging.getLogger("panel.server")
 
@@ -46,6 +47,13 @@ from adb_manager import (is_adb_available, get_adb_status, detect_devices, is_xw
                           check_xwebd_env, uninstall_sair)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+PLUGIN_REPO_BASE = os.environ.get(
+    "XIAOZHI_PLUGIN_REPO_BASE",
+    "https://raw.githubusercontent.com/firkerword/xiaozhi-zhiban/main/plugins/",
+).rstrip("/") + "/"
+_PLUGIN_REPO_CACHE = {"ts": 0.0, "data": None}
+_PLUGIN_REPO_LOCK = threading.Lock()
 
 XWEBD_PORT = 8080
 CLOCK_PORT = 8090
@@ -422,6 +430,215 @@ def _api_plugins_remove(handler, xwebd, body, query):
 @_requires_xwebd
 def _api_plugins_install(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugins/install", data=body)
+
+
+def _repo_http_get(rel_path, timeout=12):
+    """从插件仓库拉取文件（仅允许仓库内相对路径）。"""
+    rel = str(rel_path or "").strip()
+    if (not rel or rel.startswith("/") or ".." in rel or "\\" in rel
+            or any(ord(ch) < 32 for ch in rel)):
+        raise ValueError("invalid repo path")
+    url = PLUGIN_REPO_BASE + url_quote(rel, safe="/")
+    req = Request(url, headers={"User-Agent": "xiaozhi-console/1.0"})
+    with urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _fetch_plugin_repo(force=False):
+    now = time.time()
+    with _PLUGIN_REPO_LOCK:
+        cached = _PLUGIN_REPO_CACHE.get("data")
+        if not force and cached is not None and (now - _PLUGIN_REPO_CACHE.get("ts", 0)) < 300:
+            return cached
+    idx = json.loads(_repo_http_get("index.json", timeout=10).decode("utf-8"))
+    plugins = []
+    for item in idx.get("plugins", []):
+        entry = dict(item)
+        rel_manifest = item.get("manifest")
+        if rel_manifest:
+            try:
+                entry["manifest"] = json.loads(_repo_http_get(rel_manifest, timeout=10).decode("utf-8"))
+            except Exception as e:
+                entry["manifest_error"] = str(e)
+        plugins.append(entry)
+    data = {
+        "ok": True,
+        "repo": idx.get("repo", ""),
+        "updated": idx.get("updated", ""),
+        "base_url": idx.get("base_url", PLUGIN_REPO_BASE),
+        "plugins": plugins,
+    }
+    with _PLUGIN_REPO_LOCK:
+        _PLUGIN_REPO_CACHE["ts"] = now
+        _PLUGIN_REPO_CACHE["data"] = data
+    return data
+
+
+def _xwebd_upload_plugin_file(xwebd, filename, data, timeout=60):
+    # http.client 头部按 latin-1 发送；中文文件名先转 UTF-8 字节，设备端按原始字节保存
+    header_name = str(filename)
+    try:
+        header_name.encode("latin-1")
+    except UnicodeEncodeError:
+        header_name = header_name.encode("utf-8").decode("latin-1")
+    return xwebd._request(
+        "POST", "/api/upload",
+        body=data,
+        headers={"Content-Type": "application/octet-stream", "X-Filename": header_name},
+        timeout=timeout,
+    )
+
+
+@_api_route("GET", "/api/plugins/repo")
+def _api_plugins_repo(handler, xwebd, body, query):
+    force = bool(query and query.get("refresh"))
+    try:
+        return _fetch_plugin_repo(force=force)
+    except Exception as e:
+        return {"ok": False, "error": "无法读取插件仓库: %s" % e, "plugins": []}, 502
+
+
+@_api_route("GET", "/api/plugins/repo/asset")
+def _api_plugins_repo_asset(handler, xwebd, body, query):
+    rel = (query.get("path") or [""])[0] if query else ""
+    try:
+        data = _repo_http_get(rel, timeout=15)
+    except ValueError as e:
+        return {"error": str(e)}, 400
+    except Exception as e:
+        return {"error": "资源读取失败: %s" % e}, 502
+    ctype = mimetypes.guess_type(rel)[0] or "application/octet-stream"
+    handler.send_response(200)
+    handler.send_header("Content-Type", ctype)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Cache-Control", "public, max-age=3600")
+    handler.end_headers()
+    try:
+        handler.wfile.write(data)
+    except Exception:
+        pass
+    return _STREAM_SENTINEL
+
+
+@_api_route("POST", "/api/plugins/repo/install")
+@_requires_xwebd
+def _api_plugins_repo_install(handler, xwebd, body, query):
+    if not xwebd:
+        return {"ok": False, "error": "设备未连接"}, 503
+    pid = str((body or {}).get("id") or "").strip()
+    if not pid:
+        return {"ok": False, "error": "缺少插件 id"}, 400
+    try:
+        repo = _fetch_plugin_repo(force=False)
+    except Exception as e:
+        return {"ok": False, "error": "无法读取插件仓库: %s" % e}, 502
+    plugin = next((p for p in repo.get("plugins", []) if p.get("id") == pid), None)
+    if not plugin:
+        return {"ok": False, "error": "仓库中未找到插件: %s" % pid}, 404
+    ptype = plugin.get("type") or "xwplug"
+    plugin_name = plugin.get("plugin_name") or pid
+    logger.info("远程插件安装: id=%s type=%s name=%s", pid, ptype, plugin_name)
+    try:
+        if ptype == "xwplug":
+            rel = plugin.get("file")
+            if not rel:
+                return {"ok": False, "error": "插件仓库缺少 file 字段"}, 400
+            data = _repo_http_get(rel, timeout=20)
+            up = _xwebd_upload_plugin_file(xwebd, "xwplug-" + plugin_name, data)
+            if not up or up.get("error"):
+                return {"ok": False, "error": "上传插件失败: %s" % (up or {}).get("error", "unknown")}, 502
+            ins = xwebd._request("POST", "/api/plugins/install",
+                                 data={"name": plugin_name, "path": "/var/upgrade/xwplug-" + plugin_name},
+                                 timeout=30)
+            if not ins or ins.get("error"):
+                return {"ok": False, "error": "安装插件失败: %s" % (ins or {}).get("error", "unknown")}, 502
+            return {"ok": True, "id": pid, "name": plugin_name, "type": ptype, "installed": True}
+
+        if ptype == "eyes_style":
+            bin_rel = plugin.get("plugin_binary") or ""
+            if not bin_rel:
+                return {"ok": False, "error": "表情包插件缺少 plugin_binary"}, 400
+            data = _repo_http_get(bin_rel, timeout=20)
+            up = _xwebd_upload_plugin_file(xwebd, "xwplug-" + plugin_name, data)
+            if not up or up.get("error"):
+                return {"ok": False, "error": "上传 eyes 插件失败: %s" % (up or {}).get("error", "unknown")}, 502
+            ins = xwebd._request("POST", "/api/plugins/install",
+                                 data={"name": plugin_name, "path": "/var/upgrade/xwplug-" + plugin_name},
+                                 timeout=30)
+            if not ins or ins.get("error"):
+                return {"ok": False, "error": "安装 eyes 插件失败: %s" % (ins or {}).get("error", "unknown")}, 502
+
+            mf = plugin.get("manifest")
+            if not isinstance(mf, dict):
+                rel_m = plugin.get("manifest")
+                mf = json.loads(_repo_http_get(rel_m, timeout=15).decode("utf-8")) if rel_m else {}
+            style_id = mf.get("style_id") or plugin.get("style_id") or "karen"
+            style_root = mf.get("style_root") or ("eyes/" + style_id)
+            files = mf.get("files") or []
+            if not files:
+                return {"ok": False, "error": "manifest 缺少表情包文件列表"}, 400
+            uploaded = 0
+            errors = []
+            for f in files:
+                rel_f = f.get("path")
+                target = f.get("target") or rel_f
+                repo_rel = rel_f if (rel_f or "").startswith(pid + "/") else (pid + "/" + rel_f)
+                try:
+                    blob = _repo_http_get(repo_rel, timeout=20)
+                except Exception as e:
+                    errors.append("%s 下载失败: %s" % (target, e))
+                    if len(errors) >= 3:
+                        break
+                    continue
+                up = _xwebd_upload_plugin_file(xwebd, style_root + "/" + target, blob, timeout=60)
+                if not up or up.get("error"):
+                    errors.append("%s 上传失败: %s" % (target, (up or {}).get("error", "unknown")))
+                    if len(errors) >= 3:
+                        break
+                else:
+                    uploaded += 1
+            if errors:
+                return {
+                    "ok": False,
+                    "error": "表情包文件写入失败（设备需已存在 /var/upgrade/%s 目录）: %s" % (style_root, "; ".join(errors[:3])),
+                    "uploaded": uploaded,
+                }, 502
+            list_text = "\n".join(str(f.get("target") or f.get("path")) for f in files) + "\n"
+            up = _xwebd_upload_plugin_file(xwebd, style_root + "/files.list",
+                                           list_text.encode("utf-8"), timeout=30)
+            if not up or up.get("error"):
+                return {"ok": False, "error": "写入 files.list 失败: %s" % (up or {}).get("error", "unknown")}, 502
+            apply_r = xwebd._request("POST", "/api/plugin/eyes/apply",
+                                     data={"style": style_id}, timeout=30)
+            if not apply_r or apply_r.get("error"):
+                return {"ok": False, "error": "应用表情包失败: %s" % (apply_r or {}).get("error", "unknown")}, 502
+            return {
+                "ok": True, "id": pid, "name": plugin_name, "type": ptype,
+                "style": style_id, "files": uploaded + 1, "apply": apply_r,
+            }
+
+        return {"ok": False, "error": "不支持的插件类型: %s" % ptype}, 400
+    except Exception as e:
+        logger.exception("远程插件安装异常: %s", e)
+        return {"ok": False, "error": "安装异常: %s" % e}, 500
+
+
+@_api_route("GET", "/api/plugin/eyes/status")
+@_requires_xwebd
+def _api_plugin_eyes_status(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/eyes/status")
+
+
+@_api_route("POST", "/api/plugin/eyes/apply")
+@_requires_xwebd
+def _api_plugin_eyes_apply(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/eyes/apply", data=body or {})
+
+
+@_api_route("POST", "/api/plugin/eyes/reset")
+@_requires_xwebd
+def _api_plugin_eyes_reset(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/eyes/reset", data=body or {})
 
 
 def _scan_local_plugins():
