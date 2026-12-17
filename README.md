@@ -9,15 +9,18 @@
 Home Assistant Add-on 仓库，安装后侧边栏提供一个「小智控制台」面板，包含：
 
 - **待机时钟**：设备状态、9 款时钟风格切换、时间参数、低电量省电设置、家庭留言、MQTT 自动发现、天气/家居表盘数据。
+- **家庭聊天**：侧边栏面板新增微信风格聊天页，支持文字消息、按住录制语音、播放语音和历史记录分页；聊天记录与语音文件统一保存在 HAOS 加载项 `/data/chat/`（SQLite + 音频文件），设备端后续只需轻量拉取，不占设备存储。
 - **控制面板 Panel**：无线连接设备 `xwebd`，管理状态、配置、文件、日志、进程、插件及升级等。
-- **MCP 服务**（`:8095`，`/mcp`、`/sse`）：供小智语音查询天气、控制 Home Assistant、切换时钟风格和调整时钟设置。
+- **MCP 服务**（`:8095`，`/mcp`、`/sse`）：供小智语音查询天气、控制 Home Assistant、切换时钟风格和调整时钟设置；同一端口还提供设备端家庭聊天 API（`/api/chat/*`）。
 
 设备端固件和源码见主仓库 [firkerword/xiaozhi-zhiban](https://github.com/firkerword/xiaozhi-zhiban)。
 
 ## 使用说明
 
-- 打开侧边栏「小智控制台」，顶部切换「待机时钟」和「控制面板」。
+- 打开侧边栏「小智控制台」，顶部切换「待机时钟」和「控制面板」；点击「家庭聊天」进入聊天页。
 - 在「待机时钟」中查看设备状态、切换时钟风格、修改时间/省电参数、发送家庭留言。
+- 在「家庭聊天」中选择发送者身份，发送文字或按住「按住说话」录制语音；消息和语音保存在 HAOS，手机浏览器可直接播放。
+- 设备端聊天 UI 接入 `http://<HA地址>:8095/api/chat/*`：`GET /api/chat/messages`、`GET /api/chat/poll`、`POST /api/chat/messages`、`POST /api/chat/voice`、`GET /api/chat/audio/<id>`、`POST /api/chat/read`。
 - 在「控制面板」中填写设备地址后连接 `xwebd`，管理设备文件、配置、日志和插件。
 - 设备已配置语音唤醒词「智伴智伴」「小智小智」「你好小智」，唤醒后可直接语音对话；语音相关功能由设备端 `sair` 提供。
 - MCP 地址为 `http://<加载项地址>:8095/mcp`，可供支持 MCP 的客户端调用。
@@ -32,7 +35,7 @@ Home Assistant Add-on 仓库，安装后侧边栏提供一个「小智控制台�
 
 ## 安装方法
 
-1. 确认设备端已安装并运行 `xwebd` 和 `xclock`，设备与 Home Assistant 在同一局域网。
+1. 确认设备端已安装并运行 `xwebd` 和 `xclock`（主仓库根目录可运行 `python install.py` 一键安装设备端），设备与 Home Assistant 在同一局域网。
 2. Home Assistant → **设置** → **加载项** → **加载项商店**。
 3. 右上角 **⋮** → **仓库**，添加仓库地址：
    `https://github.com/firkerword/xiaozhi-console`
@@ -61,6 +64,12 @@ Home Assistant Add-on 仓库，安装后侧边栏提供一个「小智控制台�
 | `ha_weather_entity` / `ha_sensors` | 天气实体与传感器实体列表 |
 
 ## 更新记录
+
+### 1.0.11
+
+- 新增家庭聊天后端：SQLite 消息记录（`/data/chat/chat.db`）+ 语音文件（`/data/chat/audio/`），支持文字/语音消息、长轮询、已读状态和分页历史，数据随 HA 备份保留。
+- 新增 `:8091/chat` 微信风格聊天页面：发送者身份选择、文字发送、按住录制语音（MediaRecorder）、语音点击播放、加载更早消息；MCP 端口 `:8095` 同时提供设备端聊天 API。
+- 首页增加「家庭聊天」入口按钮；聊天数据不写入设备 `/var/upgrade`。
 
 ### 1.0.10
 

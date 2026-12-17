@@ -94,6 +94,7 @@ body{min-height:100vh;background:
       <div class="sub" id="sub">正在连接设备…</div>
     </div>
     <div class="actions">
+      <button class="btn" id="btnChat">家庭聊天</button>
       <button class="btn" id="btnScan">扫描设备</button>
       <button class="btn" id="btnRefresh">刷新状态</button>
       <button class="btn primary" id="btnShow">立即显示时钟</button>
@@ -459,6 +460,7 @@ async function scanDevices(){
   }
 }
 $('btnScan').onclick = scanDevices;
+if ($('btnChat')) $('btnChat').onclick = () => { location.href = BASE + 'chat'; };
 
 /* 单页布局：待机时钟设置 + 控制面板 Panel 直接上下排列 */
 (function initPanelFrame(){
