@@ -65,6 +65,14 @@ Home Assistant Add-on 仓库，安装后侧边栏提供一个「小智控制台�
 
 ## 更新记录
 
+### 1.0.13
+
+- Panel 顶部 GitHub 链接改为 `firkerword/xiaozhi-console`，移除 Gitee 链接。
+- Panel 电池电量改为按电压+电流内阻补偿估算（1S 锂电 OCV 曲线），修正原厂 `capacity` 跳变导致电量不准；保留电压/电流/预计充放电时间等详情。
+- Panel 插件管理补充 `wakecfg`（唤醒词设置）与 `eyes`（凯伦像素眼）中文名称和介绍；插件安装本地列表也增加中文元数据回退。
+- Panel「语音助手管理」融合唤醒词设置（主唤醒词/阈值、自定义唤醒词/阈值），与助手参数统一保存；后端新增 `/api/plugin/wakecfg/config` GET/POST 代理，保存唤醒词后提示重启设备生效。
+- 同步更新内置插件元数据与版本号。
+
 ### 1.0.12
 
 - 修复家庭聊天页面在 Home Assistant Ingress 路径下 API 基础路径解析错误（页面显示 `404: Not Found` / JSON 解析失败）。

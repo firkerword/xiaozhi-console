@@ -14,7 +14,10 @@ var S = {
     usbMode: '',
     svcData: null,
     lightsCtrl: null,
-    batteryDetail: null
+    batteryDetail: null,
+    batteryEst: null,
+    wakeCfgAvailable: false,
+    wakeInitial: null
 };
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
@@ -41,6 +44,8 @@ var PLUGIN_META = {
     usb:       { cn: 'USB 模式',   desc: 'USB 存储模式查询与重选、存储卡开关（不装则无 USB 控制）' },
     lights:    { cn: '灯控管理',   desc: '屏幕背光/呼吸灯/按键背光三灯合一（不装则背光滑条与灯开关回落内置）' },
     battery:   { cn: '电池守护',   desc: '电池采样记录 + 低电关机守护（卸载后失去低电保护与电池详情，建议常驻）' },
+    wakecfg:   { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值（已融合到语音助手管理）' },
+    eyes:      { cn: '凯伦像素眼', desc: '凯伦风像素眼睛 SWF 风格包管理，支持应用/切换/恢复原厂动画' },
     demo:      { cn: '框架演示',   desc: '插件框架演示与崩溃隔离测试，可安全卸载' }
 };
 
@@ -1169,16 +1174,46 @@ async function refreshUsbMode() {
     }
 }
 
+/* 1S 锂电池电压+电流估算电量：原厂 capacity 寄存器跳变严重，改用开路电压曲线 */
+function estimateBatteryCapacity(bd, rawCap) {
+    if (!bd || !bd.voltage_uv || bd.voltage_uv <= 0) {
+        return (rawCap != null && rawCap >= 0 && rawCap <= 100) ? Math.round(rawCap) : null;
+    }
+    var status = String(bd.status || '').toLowerCase();
+    if (status === 'full') return 100;
+    var v = bd.voltage_uv / 1000000;
+    var cur = (bd.current_ua || 0) / 1000000; /* 充电为正，放电为负 */
+    var ocv = v - cur * 0.20; /* 扣除约 0.20Ω 内阻压降后的估算开路电压 */
+    var pts = [
+        [3.30, 0], [3.40, 3], [3.50, 8], [3.60, 15], [3.65, 22],
+        [3.70, 30], [3.75, 38], [3.80, 47], [3.85, 56], [3.90, 65],
+        [3.95, 73], [4.00, 80], [4.05, 86], [4.10, 91], [4.15, 95], [4.20, 100]
+    ];
+    if (ocv <= pts[0][0]) return 0;
+    if (ocv >= pts[pts.length - 1][0]) return 100;
+    for (var i = 1; i < pts.length; i++) {
+        if (ocv <= pts[i][0]) {
+            var x0 = pts[i - 1][0], y0 = pts[i - 1][1];
+            var x1 = pts[i][0], y1 = pts[i][1];
+            var pct = y0 + (y1 - y0) * (ocv - x0) / (x1 - x0);
+            return Math.max(0, Math.min(100, Math.round(pct)));
+        }
+    }
+    return 100;
+}
+
 async function refreshBatteryDetail() {
     if (!S.wl.connected) return;
     /* battery 插件在线才可读; 未装/离线无详情 */
     var r = await api('/api/plugin/battery/status');
     if (r.error) {
         S.batteryDetail = null;
+        S.batteryEst = null;
         return;
     }
     var d = r.data || r;
     S.batteryDetail = d;
+    S.batteryEst = estimateBatteryCapacity(d, S.batteryCap);
     /* 详情数据渲染进插件管理卡 battery 条目; 设备状态卡不再显示电量
      * (2026-08-31 用户指正: 电量属电池守护插件数据, 整合进插件条目) */
     refreshPlugins();
@@ -1563,8 +1598,9 @@ async function refreshPlugins() {
                 var v = (bd.voltage_uv / 1000000).toFixed(2) + ' V';
                 var i = (Math.abs(bd.current_ua || 0) / 1000).toFixed(0) + ' mA';
                 var brows = [];
-                if (S.batteryCap != null && S.batteryCap >= 0 && S.batteryCap <= 100)
-                    brows.push(['电量', S.batteryCap + '%']);
+                var battPct = (S.batteryEst != null) ? S.batteryEst : S.batteryCap;
+                if (battPct != null && battPct >= 0 && battPct <= 100)
+                    brows.push(['电量（电压估算）', Math.round(battPct) + '%']);
                 if (bd.charging) {
                     brows.push(['充电电压', v]);
                     brows.push(['充电电流', i]);
@@ -1876,6 +1912,43 @@ function setSvcStatus(elId, ok, text) {
     el.className = 'svc-status ' + (ok ? 'svc-on' : 'svc-off');
 }
 
+var WAKE_FIELD_IDS = ['cfgWakeMainWord', 'cfgWakeMainThresh', 'cfgWakeCustomWords', 'cfgWakeCustomThresh'];
+
+function setWakeFieldsEnabled(enabled) {
+    WAKE_FIELD_IDS.forEach(function(id) {
+        var el = $(id);
+        if (el) el.disabled = !enabled;
+    });
+}
+
+function applyWakeConfig(r) {
+    var ok = r && !r.error && r.available !== false && r.main_word !== undefined;
+    S.wakeCfgAvailable = !!ok;
+    setWakeFieldsEnabled(!!ok);
+    var hint = $('wakeCfgHint');
+    if (ok) {
+        $('cfgWakeMainWord').value = r.main_word || '';
+        $('cfgWakeMainThresh').value = r.main_thresh || '';
+        $('cfgWakeCustomWords').value = r.custom_words || '';
+        $('cfgWakeCustomThresh').value = r.custom_thresh || '';
+        S.wakeInitial = {
+            main_word: $('cfgWakeMainWord').value,
+            main_thresh: $('cfgWakeMainThresh').value,
+            custom_words: $('cfgWakeCustomWords').value,
+            custom_thresh: $('cfgWakeCustomThresh').value
+        };
+        if (hint) {
+            hint.textContent = '修改后写入设备配置，需重启设备后生效（主唤醒词最多 1 个，自定义最多 8 个）';
+            hint.style.color = '';
+        }
+    } else {
+        if (hint) {
+            hint.textContent = '未检测到 wakecfg 唤醒词插件，暂无法修改唤醒词';
+            hint.style.color = '#e67e22';
+        }
+    }
+}
+
 async function refreshConfig() {
     if (!S.wl.connected) return;
     var r = await api('/api/assistant/config');
@@ -1920,6 +1993,8 @@ async function refreshConfig() {
             $('limitStat').textContent = statText;
         }
     }
+    var rw = await api('/api/plugin/wakecfg/config');
+    applyWakeConfig(rw);
     var r2 = await api('/api/xwebd/config');
     if (!r2.error) {
         if (r2.log_level) $('cfgLogLevel').value = r2.log_level;
@@ -2148,6 +2223,30 @@ async function doCleanup() {
 }
 
 async function saveAssistantConfig() {
+    var wakeChanged = false;
+    if (S.wakeCfgAvailable) {
+        var wp = {
+            main_word: ($('cfgWakeMainWord').value || '').trim(),
+            main_thresh: ($('cfgWakeMainThresh').value || '').trim(),
+            custom_words: ($('cfgWakeCustomWords').value || '').trim(),
+            custom_thresh: ($('cfgWakeCustomThresh').value || '').trim()
+        };
+        var wi = S.wakeInitial || {};
+        if (wp.main_word !== wi.main_word || wp.main_thresh !== wi.main_thresh ||
+            wp.custom_words !== wi.custom_words || wp.custom_thresh !== wi.custom_thresh) {
+            var wr = await api('/api/plugin/wakecfg/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(wp),
+            });
+            if (wr.error || wr.ok === false) {
+                toast('唤醒词保存失败: ' + (wr.error || '未知错误'), 'error');
+                return;
+            }
+            wakeChanged = true;
+            applyWakeConfig(wr);
+        }
+    }
     var config = {};
     var mcpEndpoint = $('cfgMcpEndpoint').value.trim();
     if (mcpEndpoint) config.mcp_endpoint = mcpEndpoint;
@@ -2190,7 +2289,7 @@ async function saveAssistantConfig() {
         body: JSON.stringify(config),
     });
     if (r.ok || !r.error) {
-        toast('助手配置已保存', 'success');
+        toast(wakeChanged ? '助手配置已保存，唤醒词修改需重启设备后生效' : '助手配置已保存', 'success');
         await new Promise(function(resolve) { setTimeout(resolve, 1500); });
         await refreshConfig();
     } else {

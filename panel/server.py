@@ -382,6 +382,18 @@ def _api_battery_status(handler, xwebd, body, query):
     return xwebd._request("GET", "/api/plugin/battery/status")
 
 
+@_api_route("GET", "/api/plugin/wakecfg/config")
+@_requires_xwebd
+def _api_wakecfg_config_get(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/wakecfg/config")
+
+
+@_api_route("POST", "/api/plugin/wakecfg/config")
+@_requires_xwebd
+def _api_wakecfg_config_post(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/wakecfg/config", data=body or {})
+
+
 @_api_route("GET", "/api/diag")
 @_requires_xwebd
 def _api_xwebd_diag(handler, xwebd, body, query):
@@ -423,17 +435,30 @@ def _scan_local_plugins():
     src_dir = os.path.join(base, "..", "device", "xwebd", "plugins")
     if not os.path.isdir(build_dir):
         return {"error": "未找到已构建的插件目录（device/xwebd/build/plugins），请先运行 build_plugins.sh"}
+    fallback_meta = {
+        "wakecfg": ("唤醒词设置", "远程读取/修改唤醒词与阈值（设备网页 :8090 已内置入口）",
+                    "主唤醒词、主阈值、自定义唤醒词及各自阈值；修改写入设备配置，重启后生效。"),
+        "eyes":    ("凯伦像素眼", "凯伦风像素眼睛风格包管理，支持应用/恢复原厂动画",
+                    "管理 /var/upgrade/eyes 下的眼睛风格包，通过合并目录挂载覆盖 SWF，不修改只读分区。"),
+        "files":   ("文件管理", "文件列表/删除/批量清理", ""),
+        "procs":   ("进程管理", "进程清单查看与启停控制", ""),
+        "usb":     ("USB 模式", "USB 存储模式查询与重选、存储卡开关", ""),
+        "lights":  ("灯控管理", "屏幕背光/呼吸灯/按键背光控制", ""),
+        "battery": ("电池守护", "电池采样记录 + 低电关机守护", ""),
+        "demo":    ("框架演示", "插件框架演示与崩溃隔离测试", ""),
+    }
     result = []
     for fn in sorted(os.listdir(build_dir)):
         if not fn.startswith("xwplug-"):
             continue
         name = fn[len("xwplug-"):]
         bin_path = os.path.join(build_dir, fn)
+        fb = fallback_meta.get(name)
         info = {
             "name": name,
-            "cn": name,
-            "desc": "无自述文本（源码目录缺少 xwplug_%s.txt）" % name,
-            "detail": "",
+            "cn": fb[0] if fb else name,
+            "desc": fb[1] if fb else "暂无中文介绍",
+            "detail": fb[2] if fb else "",
             "size_kb": round(os.path.getsize(bin_path) / 1024, 1),
         }
         txt_path = os.path.join(src_dir, "xwplug_%s.txt" % name)

@@ -53,11 +53,8 @@
     <span>设备控制面板</span>
   </div>
   <div class="nav-actions">
-    <a href="https://github.com/moyu929/xiaozhi-zhiban" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="GitHub">
+    <a href="https://github.com/firkerword/xiaozhi-console" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="GitHub">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
-    </a>
-    <a href="https://gitee.com/beichen929/xiaozhi-zhiban" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="Gitee">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.926c0 .982.796 1.778 1.778 1.778h4.452c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-2.963a.593.593 0 0 1-.593-.592v-1.482a.593.593 0 0 1 .593-.592h5.185c.328 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H9.482a4 4 0 0 1-4-4V9.778a4 4 0 0 1 4-4h8.592z"/></svg>
     </a>
     <button class="btn btn-ghost btn-sm" onclick="showHelp()">帮助</button>
   </div>
@@ -324,6 +321,25 @@
                 </label>
                 <span class="use-limit-label">音频预缓存 <span class="tip-ico" data-tip="唤醒后助手提前缓存应答音频，加快第一句回复速度。对响应速度敏感时可开启，下次唤醒生效。" tabindex="-1">!</span></span>
               </div>
+
+              <div class="settings-group-title">唤醒词设置</div>
+              <div class="form-group">
+                <label class="form-label">主唤醒词 <span class="tip-ico" data-tip="仅支持小写拼音字母和空格，例如 zhi ban zhi ban；修改后写入设备配置，需重启设备生效。" tabindex="-1">!</span></label>
+                <input type="text" id="cfgWakeMainWord" class="input-text value-mono" value="" placeholder="zhi ban zhi ban" maxlength="63">
+              </div>
+              <div class="form-group">
+                <label class="form-label">主唤醒词阈值（0-1） <span class="tip-ico" data-tip="数值越小越容易唤醒，默认 0.28；建议 0.20-0.40。" tabindex="-1">!</span></label>
+                <input type="text" id="cfgWakeMainThresh" class="input-text value-mono" value="" placeholder="0.28" maxlength="7">
+              </div>
+              <div class="form-group">
+                <label class="form-label">自定义唤醒词 <span class="tip-ico" data-tip="多个唤醒词用英文逗号分隔，最多 8 个；每个词仅支持小写拼音字母和空格。" tabindex="-1">!</span></label>
+                <input type="text" id="cfgWakeCustomWords" class="input-text value-mono" value="" placeholder="xiao zhi xiao zhi,ni hao xiao zhi" maxlength="127">
+              </div>
+              <div class="form-group">
+                <label class="form-label">自定义阈值（逗号分隔） <span class="tip-ico" data-tip="与自定义唤醒词一一对应，用英文逗号分隔，例如 0.34,0.36。" tabindex="-1">!</span></label>
+                <input type="text" id="cfgWakeCustomThresh" class="input-text value-mono" value="" placeholder="0.34,0.36" maxlength="63">
+              </div>
+              <div class="form-hint" id="wakeCfgHint" style="margin-bottom:10px">修改后写入设备配置，重启设备后生效</div>
 
               <details class="advanced-fold" id="useLimitFold">
               <summary>每日使用时长管理</summary>
