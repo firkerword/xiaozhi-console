@@ -165,8 +165,9 @@
       setVal('cfgClock', src.clock_sec == null ? 30 : src.clock_sec);
       setVal('cfgVoiceEnd', src.voice_end_sec == null ? 20 : src.voice_end_sec);
       setVal('cfgHome', src.home_longpress_ms == null ? 1600 : src.home_longpress_ms);
-      setVal('cfgEnabled', String(src.enabled == null ? 1 : src.enabled));
-      setVal('cfgPowerSave', String(src.power_save == null ? 1 : src.power_save));
+      var ce = $('cfgEnabled'); if(ce) ce.checked = Number(src.enabled == null ? 1 : src.enabled) !== 0;
+      var cp = $('cfgPowerSave'); if(cp) cp.checked = Number(src.power_save == null ? 1 : src.power_save) !== 0;
+      syncCfgSwitchLabels();
       setVal('cfgPowerPct', src.power_save_pct == null ? 20 : src.power_save_pct);
       var pbRaw = Number(src.power_save_bright == null ? 200 : src.power_save_bright);
       var pbPct = Math.max(1, Math.min(100, Math.round(pbRaw / 9)));
@@ -181,6 +182,11 @@
   function setVal(id, v){
     var el = $(id);
     if(el && document.activeElement !== el) el.value = v;
+  }
+  function syncCfgSwitchLabels(){
+    var e = $('cfgEnabled'), p = $('cfgPowerSave');
+    if(e && $('cfgEnabledTxt')) $('cfgEnabledTxt').textContent = e.checked ? '开启' : '关闭';
+    if(p && $('cfgPowerSaveTxt')) $('cfgPowerSaveTxt').textContent = p.checked ? '开启' : '关闭';
   }
 
   /* ---------- 时钟风格 ---------- */
@@ -252,10 +258,14 @@
   ['cfgIdle','cfgClock','cfgVoiceEnd','cfgHome','cfgEnabled','cfgPowerSave','cfgPowerPct','cfgPowerBright','cfgPowerClock']
     .forEach(function(id){
       var el = $(id);
-      if(el) el.addEventListener('input', function(){
+      if(!el) return;
+      function markDirty(){
         cfgDirty = true;
         $('cfgHint').textContent = '有未保存的修改';
-      });
+        if(id === 'cfgEnabled' || id === 'cfgPowerSave') syncCfgSwitchLabels();
+      }
+      el.addEventListener('input', markDirty);
+      el.addEventListener('change', markDirty);
     });
 
   (function initPowerBrightSlider(){
@@ -311,8 +321,8 @@
         clock_sec: Number($('cfgClock').value),
         voice_end_sec: Number($('cfgVoiceEnd').value),
         home_longpress_ms: Number($('cfgHome').value),
-        enabled: Number($('cfgEnabled').value),
-        power_save: Number($('cfgPowerSave').value),
+        enabled: $('cfgEnabled').checked ? 1 : 0,
+        power_save: $('cfgPowerSave').checked ? 1 : 0,
         power_save_pct: Number($('cfgPowerPct').value),
         power_save_bright: Math.max(10, Math.min(900, Math.round(Number($('cfgPowerBright').value) * 9))),
         power_save_clock_sec: Number($('cfgPowerClock').value)

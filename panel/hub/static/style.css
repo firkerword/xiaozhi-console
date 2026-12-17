@@ -158,6 +158,16 @@ button{color:inherit}
   font-size:14px;outline:none;transition:.15s}
 .cfg-field input:focus,.cfg-field select:focus{border-color:var(--accent);
   box-shadow:0 0 0 3px rgba(90,214,255,.12)}
+.cfg-field .dev-switch{width:42px;height:22px;padding:0;border-radius:999px}
+.cfg-switch-line{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  background:rgba(6,11,21,.75);border:1px solid var(--line);border-radius:10px;padding:7px 11px;
+  min-height:38px;font-size:12.5px;color:var(--txt)}
+.cfg-bright-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.cfg-bright-item{background:rgba(10,18,32,.42);border:1px solid var(--line-soft);border-radius:12px;padding:10px 12px}
+.cfg-bright-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:7px;font-size:12.5px;color:var(--dim)}
+.cfg-bright-head b{color:var(--accent);font-size:13.5px}
+.cfg-bright-item input[type=range]{width:100%;accent-color:var(--accent)}
+@media (max-width:620px){.cfg-bright-grid{grid-template-columns:1fr}}
 .cfg-actions{display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap}
 
 /* ---------- 微聊 ---------- */
@@ -290,6 +300,13 @@ button{color:inherit}
 .plugin-tags{display:flex;flex-wrap:wrap;gap:5px}
 .plugin-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
 .plugin-detail{background:rgba(6,11,21,.6);border:1px solid var(--line-soft);border-radius:10px;padding:9px 10px;font-size:11.5px;color:var(--dim);line-height:1.6}
+.plugin-settings{display:flex;flex-direction:column;gap:7px}
+.plugin-set-row{display:flex;align-items:center;justify-content:space-between;gap:9px;font-size:12px;color:var(--dim)}
+.plugin-set-row input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
+.plugin-set-row output{min-width:40px;text-align:right;font-weight:800;color:var(--txt)}
+.plugin-set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.plugin-set-grid .cfg-field{font-size:11.5px}
+@media (max-width:520px){.plugin-set-grid{grid-template-columns:1fr}}
 .sticker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px;margin-top:8px}
 .sticker{background:#070d18;border:1px solid var(--line-soft);border-radius:9px;padding:4px;text-align:center;font-size:10px;color:var(--dim)}
 .sticker img{display:block;width:100%;aspect-ratio:1/1;object-fit:contain;image-rendering:pixelated;background:#000;border-radius:6px}

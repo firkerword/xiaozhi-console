@@ -210,13 +210,21 @@
     var rs = await Promise.all([
       panelApi('/api/plugins'),
       panelApi('/api/plugins/repo' + (forceRepo ? '?refresh=1' : '')),
-      panelApi('/api/plugin/eyes/status')
+      panelApi('/api/plugin/eyes/status'),
+      panelApi('/api/services'),
+      panelApi('/api/backlight'),
+      panelApi('/api/plugin/wakecfg/config'),
+      panelApi('/api/plugin/battery/status')
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
     var repo = (rs[1].data && !rs[1].data.error) ? rs[1].data : null;
     var repoErr = (rs[1].data && rs[1].data.error) || (!rs[1].ok ? '无法连接插件仓库' : '');
     var eyes = (rs[2].data && !rs[2].data.error) ? rs[2].data : null;
+    var svcs = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
+    var bl = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
+    var wake = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
+    var batt = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
@@ -231,6 +239,40 @@
           '<div class="plugin-actions">' +
             '<button class="btn sm primary" data-eyes-apply="karen" type="button">应用凯伦风格</button>' +
             '<button class="btn sm" data-eyes-reset="1" type="button">恢复原厂动画</button>' +
+          '</div>';
+      }
+      if(p.name === 'lights'){
+        var blRaw = Number(bl.brightness != null ? bl.brightness : 400);
+        var blPct = Math.max(1, Math.min(100, Math.round(blRaw / 9)));
+        var persistOn = Number(bl.enable || 0) === 1;
+        var ledOn = !!(svcs.led && svcs.led.enabled);
+        var keyOn = !!(svcs.key_backlight && svcs.key_backlight.enabled === true);
+        extra = '<div class="plugin-detail plugin-settings">' +
+          '<div class="plugin-set-row"><span>屏幕亮度</span><input id="plgBlSlider" type="range" min="1" max="100" step="1" value="' + blPct + '"><output id="plgBlOut">' + blPct + '%</output></div>' +
+          '<div class="plugin-set-row"><span>持久生效</span><input id="plgBlPersist" class="dev-switch" type="checkbox"' + (persistOn ? ' checked' : '') + '></div>' +
+          '<div class="plugin-set-row"><span>呼吸灯</span><input id="plgLed" class="dev-switch" type="checkbox"' + (ledOn ? ' checked' : '') + '></div>' +
+          '<div class="plugin-set-row"><span>按键背光</span><input id="plgKeyBl" class="dev-switch" type="checkbox"' + (keyOn ? ' checked' : '') + '></div>' +
+          '</div>';
+      }
+      if(p.name === 'wakecfg' && wake && wake.available !== false && wake.main_word !== undefined){
+        extra += '<div class="plugin-detail plugin-settings">' +
+          '<div class="plugin-set-grid">' +
+            '<label class="cfg-field">主唤醒词<input id="plgWakeMain" type="text" value="' + esc(wake.main_word || '') + '"></label>' +
+            '<label class="cfg-field">主阈值<input id="plgWakeMainTh" type="text" value="' + esc(wake.main_thresh || '') + '"></label>' +
+            '<label class="cfg-field">自定义唤醒词<input id="plgWakeCustom" type="text" value="' + esc(wake.custom_words || '') + '"></label>' +
+            '<label class="cfg-field">自定义阈值<input id="plgWakeCustomTh" type="text" value="' + esc(wake.custom_thresh || '') + '"></label>' +
+          '</div>' +
+          '<div class="inline-actions"><button class="btn sm primary" id="plgWakeSave" type="button">保存唤醒词</button><span class="hint">重启设备后生效</span></div>' +
+          '</div>';
+      }
+      if(p.name === 'battery' && batt && batt.voltage_uv > 0){
+        var bv = (Number(batt.voltage_uv) / 1000000).toFixed(2) + ' V';
+        var bc = (Math.abs(Number(batt.current_ua || 0)) / 1000).toFixed(0) + ' mA';
+        extra += '<div class="plugin-detail plugin-settings">' +
+          '<div class="plugin-set-row"><span>电池电压</span><b>' + esc(bv) + '</b></div>' +
+          '<div class="plugin-set-row"><span>电流</span><b>' + esc(bc) + '</b></div>' +
+          '<div class="plugin-set-row"><span>电量</span><b>' + esc(batt.capacity != null ? batt.capacity : '--') + '%' + (batt.charging ? ' · 充电中' : '') + '</b></div>' +
+          (batt.est_full_mah > 0 ? '<div class="plugin-set-row"><span>估算容量</span><b>' + esc(batt.est_full_mah) + ' mAh</b></div>' : '') +
           '</div>';
       }
       return '<div class="plugin-card">' +
@@ -252,10 +294,10 @@
     if(repo && repo.plugins && repo.plugins.length){
       repoHtml = '<div class="plugin-grid">' + repo.plugins.map(function(p){
         var mf = p.manifest || {};
-        var isInstalled = !!(installedMap[p.plugin_name || p.id]);
-        var typeLabel = p.type === 'eyes_style' ? '表情包风格包' : 'xwplug 插件';
+        var isInstalled = p.type === 'sticker_pack' ? false : !!(installedMap[p.plugin_name || p.id]);
+        var typeLabel = p.type === 'eyes_style' ? '表情包风格包' : (p.type === 'sticker_pack' ? '表情包资源包' : 'xwplug 插件');
         var tags = ['v' + (p.version || '--'), typeLabel];
-        if(p.files_count) tags.push(p.files_count + ' 个动画');
+        if(p.files_count) tags.push(p.files_count + (p.type === 'sticker_pack' ? ' 张表情' : ' 个动画'));
         if(p.stickers_count) tags.push(p.stickers_count + ' 张表情包');
         if(p.sticker_packs_count) tags.push(p.sticker_packs_count + ' 组表情包');
         if(p.size) tags.push(fmtSize(p.size));
@@ -269,20 +311,21 @@
           if(!stickers.length) return;
           var title = (pack.name || '表情包') + ' · ' + stickers.length + ' 张预览';
           stickerHtml += '<details class="plugin-detail"><summary style="cursor:pointer;font-weight:700;color:var(--accent)">' + esc(title) + '</summary>' +
-            '<div class="sticker-grid">' + stickers.map(function(s){
-              var name = String(s.path || '').split('/').pop();
+            '<div class="sticker-grid">' + stickers.map(function(st){
+              var name = String(st.path || '').split('/').pop();
               var label = name.replace(/\.[^.]+$/, '');
-              var rel = p.id + '/' + s.path;
+              var rel = p.id + '/' + st.path;
               return '<div class="sticker"><img loading="lazy" alt="' + esc(label) + '" src="' + BASE + 'panel/api/plugins/repo/asset?path=' + encodeURIComponent(rel) + '"><span>' + esc(label) + '</span></div>';
             }).join('') + '</div></details>';
         });
+        var btnLabel = p.type === 'sticker_pack' ? '安装表情包' : (isInstalled ? '更新 / 重新安装' : '安装到设备');
         return '<div class="plugin-card' + (isInstalled ? ' installed-yes' : '') + '">' +
           '<h3>' + esc(p.name || p.id) + ' ' + (isInstalled ? pill('已安装','ok') : pill('未安装','muted')) + '</h3>' +
           '<div class="plugin-tags">' + tags.map(function(t){ return '<span class="pill muted">' + esc(t) + '</span>'; }).join('') + '</div>' +
           '<div class="plugin-meta">' + esc(p.description || mf.description || '') + '</div>' +
           stickerHtml +
           '<div class="plugin-actions">' +
-            '<button class="btn sm primary" data-repo-install="' + esc(p.id) + '" type="button">' + (isInstalled ? '更新 / 重新安装' : '安装到设备') + '</button>' +
+            '<button class="btn sm primary" data-repo-install="' + esc(p.id) + '" type="button">' + btnLabel + '</button>' +
           '</div>' +
         '</div>';
       }).join('') + '</div>';
@@ -301,7 +344,7 @@
         '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint">' +
           esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
         '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
-        '<div class="dev-banner info">表情包风格包与 xwplug 插件统一在这里安装/更新；安装后可直接应用凯伦像素眼风格，36 张表情包（凯伦像素眼 + 经典 emo，共 2 组）可在下方展开预览。</div>' +
+        '<div class="dev-banner info">表情包风格包与 xwplug 插件统一在这里安装/更新；凯伦像素眼（含 2 组表情预览）与独立「经典 emo 表情包」均可安装；已装插件卡片内保留灯控、唤醒词等设置。</div>' +
         repoHtml +
       '</div>';
 
@@ -347,6 +390,56 @@
         if(r.ok && !r.data.error && r.data.ok !== false){ toast('已恢复原厂动画'); renderActive(); }
         else toast('恢复失败：' + ((r.data && r.data.error) || '未知错误'));
       });
+    });
+    var blSl = $('plgBlSlider'), blOut = $('plgBlOut');
+    if(blSl){
+      blSl.addEventListener('input', function(){ if(blOut) blOut.textContent = blSl.value + '%'; });
+      blSl.addEventListener('change', async function(){
+        var pct = Math.max(1, Math.min(100, Number(blSl.value) || 1));
+        var val = Math.max(10, Math.min(900, Math.round(pct * 9)));
+        var r = await panelApi('/api/backlight', jsonOpts('PUT', {brightness:val}));
+        if(r.ok && r.data && !r.data.error){
+          var shown = Math.max(1, Math.min(100, Math.round(Number(r.data.brightness != null ? r.data.brightness : val) / 9)));
+          blSl.value = shown; if(blOut) blOut.textContent = shown + '%';
+          toast('屏幕亮度已调整为 ' + shown + '%');
+        }else{
+          toast('亮度调整失败：' + ((r.data && r.data.error) || '未知错误'));
+        }
+      });
+    }
+    function onCheck(id, fn){ var el = $(id); if(el) el.addEventListener('change', fn); }
+    onCheck('plgBlPersist', async function(){
+      var el = $('plgBlPersist'), on = el.checked;
+      var r = await panelApi('/api/backlight', jsonOpts('PUT', {enable:on?1:0}));
+      if(r.ok && r.data && !r.data.error){
+        if(blSl && r.data.brightness != null){
+          var shown = Math.max(1, Math.min(100, Math.round(Number(r.data.brightness) / 9)));
+          blSl.value = shown; if(blOut) blOut.textContent = shown + '%';
+        }
+        toast(on ? '已开启亮度持久化' : '已关闭亮度持久化');
+      }else{ el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
+    });
+    onCheck('plgLed', async function(){
+      var el = $('plgLed'), on = el.checked;
+      var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:'led', action:on?'enable':'disable'}));
+      if(r.ok && r.data && !r.data.error) toast((on?'已开启':'已关闭')+'呼吸灯');
+      else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
+    });
+    onCheck('plgKeyBl', async function(){
+      var el = $('plgKeyBl'), on = el.checked;
+      var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:'key_backlight', action:on?'enable':'disable'}));
+      if(r.ok && r.data && !r.data.error) toast((on?'已开启':'已关闭')+'按键背光');
+      else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
+    });
+    bind('plgWakeSave', async function(){
+      var b = $('plgWakeSave'); busyBtn(b, true, '保存中…');
+      var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', {
+        main_word:($('plgWakeMain').value||'').trim(), main_thresh:($('plgWakeMainTh').value||'').trim(),
+        custom_words:($('plgWakeCustom').value||'').trim(), custom_thresh:($('plgWakeCustomTh').value||'').trim()
+      }));
+      busyBtn(b, false, '保存唤醒词');
+      if(r.ok && r.data && r.data.ok !== false && !r.data.error) toast('唤醒词已保存，重启设备后生效');
+      else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
     });
     body.querySelectorAll('[data-repo-install]').forEach(function(btn){
       btn.addEventListener('click', async function(){
@@ -438,7 +531,8 @@
             '<label class="cfg-field">DNS 缓存（分钟）<input id="devAsstDns" type="number" min="0" max="1440" value="' + esc(cfg.dns_cache_ttl_min != null ? cfg.dns_cache_ttl_min : 30) + '"></label>' +
             '<label class="cfg-field">自定义 WS 地址<input id="devAsstCustomWs" type="text" value="' + esc(svcs.custom_ws_url || '') + '" placeholder="' + (cfg.ws_url ? '留空使用官方默认：' + esc(cfg.ws_url) : '留空恢复官方默认') + '"></label>' +
             '<label class="cfg-field">MCP 接入点（留空保持）<input id="devAsstMcp" type="password" value="" placeholder="' + (mcpSet ? '已配置，留空保持不变' : '未配置，可粘贴新的 MCP 地址') + '" autocomplete="new-password"></label>' +
-            '<label class="cfg-field">音频预缓存<select id="devAsstPrecache"><option value="1"' + (precacheOn ? ' selected' : '') + '>开启</option><option value="0"' + (!precacheOn ? ' selected' : '') + '>关闭</option></select></label>' +
+            '<label class="cfg-field">开机推送<span class="cfg-switch-line"><span>启用开机推送</span><input id="devAsstBootPush" class="dev-switch" type="checkbox"' + (!cfg.boot_push_disable ? ' checked' : '') + '></span></label>' +
+            '<label class="cfg-field">音频预缓存<span class="cfg-switch-line"><span>开启语音预缓存</span><input id="devAsstPrecache" class="dev-switch" type="checkbox"' + (precacheOn ? ' checked' : '') + '></span></label>' +
           '</div>' +
           '<div class="cfg-field" style="margin-top:12px">音量' +
             '<div class="dev-range"><input id="devAsstVolume" type="range" min="0" max="40" step="2" value="' + esc(volume) + '"><output id="devAsstVolumeOut">' + esc(volume) + '</output></div>' +
@@ -449,10 +543,10 @@
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>每日使用时长限制</h2><span class="hint">' + esc(limitStat) + '</span></div>' +
         '<div class="dev-form-grid">' +
-          '<label class="cfg-field">启用限制<select id="devUlEnable"><option value="0"' + (!ul.enable ? ' selected' : '') + '>关闭</option><option value="1"' + (ul.enable ? ' selected' : '') + '>开启</option></select></label>' +
+          '<label class="cfg-field">启用限制<span class="cfg-switch-line"><span>启用每日时长限制</span><input id="devUlEnable" class="dev-switch" type="checkbox"' + (ul.enable ? ' checked' : '') + '></span></label>' +
           '<label class="cfg-field">每日上限（分钟）<input id="devUlMinutes" type="number" min="1" max="1440" value="' + esc(ul.minutes || 60) + '"></label>' +
-          '<label class="cfg-field">允许延迟工具<select id="devUlDelay"><option value="0"' + (!ul.delay_tool ? ' selected' : '') + '>关闭</option><option value="1"' + (ul.delay_tool ? ' selected' : '') + '>开启</option></select></label>' +
-          '<label class="cfg-field">定时时段生效<select id="devUlSched"><option value="0"' + (!sched.enable ? ' selected' : '') + '>关闭</option><option value="1"' + (sched.enable ? ' selected' : '') + '>开启</option></select></label>' +
+          '<label class="cfg-field">允许延迟工具<span class="cfg-switch-line"><span>允许延迟工具</span><input id="devUlDelay" class="dev-switch" type="checkbox"' + (ul.delay_tool ? ' checked' : '') + '></span></label>' +
+          '<label class="cfg-field">定时时段生效<span class="cfg-switch-line"><span>仅在时段内限制</span><input id="devUlSched" class="dev-switch" type="checkbox"' + (sched.enable ? ' checked' : '') + '></span></label>' +
         '</div>' +
         '<div class="cfg-field" style="margin-top:12px">生效星期<div style="padding-top:4px">' + dayHtml + '</div></div>' +
         '<label class="cfg-field" style="margin-top:12px">生效时间段（逗号分隔，如 1600-2000,2100-2200）<input id="devUlSpans" type="text" value="' + esc(sched.spans || '') + '" placeholder="1600-2000,2100-2200"></label>' +
@@ -487,6 +581,7 @@
         listening_mode: $('devAsstMode').value,
         aec_mode: $('devAsstAec').value,
         log_level: $('devAsstLog').value,
+        boot_push_disable: $('devAsstBootPush').checked ? 0 : 1,
         volume: Number($('devAsstVolume').value),
         listen_timeout: Number($('devAsstListen').value) * 1000,
         session_timeout: Number($('devAsstSession').value) * 1000,
@@ -502,7 +597,7 @@
       try{
         var r = await panelApi('/api/assistant/config', jsonOpts('PUT', payload));
         if(!r.ok || r.data.error) throw new Error((r.data && r.data.error) || '保存失败');
-        var wantPre = $('devAsstPrecache').value === '1';
+        var wantPre = $('devAsstPrecache').checked;
         if(wantPre !== precacheOn){
           var sr = await panelApi('/api/services/toggle', jsonOpts('POST', {service:'audio_precache', action: wantPre ? 'enable' : 'disable'}));
           if(!sr.ok || (sr.data && sr.data.error)) throw new Error((sr.data && sr.data.error) || '预缓存设置失败');
@@ -518,11 +613,11 @@
       var mask = 0;
       body.querySelectorAll('.dev-day').forEach(function(cb){ if(cb.checked) mask |= Number(cb.value); });
       var spans = ($('devUlSpans').value || '').trim().replace(/\s+/g, '');
-      var spansField = [ $('devUlSched').value, mask ].concat(spans ? spans.split(',') : []).join(',');
+      var spansField = [ $('devUlSched').checked ? 1 : 0, mask ].concat(spans ? spans.split(',') : []).join(',');
       var payload = {
-        use_limit_enable: Number($('devUlEnable').value),
+        use_limit_enable: $('devUlEnable').checked ? 1 : 0,
         use_limit_minutes: Number($('devUlMinutes').value),
-        use_limit_delay_tool: Number($('devUlDelay').value),
+        use_limit_delay_tool: $('devUlDelay').checked ? 1 : 0,
         use_limit_spans: spansField
       };
       busyBtn(btn, true, '保存中…');

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
@@ -163,10 +163,7 @@
                 <input id="cfgHome" type="number" min="300" max="5000" step="100">
               </label>
               <label class="cfg-field">待机时钟功能
-                <select id="cfgEnabled">
-                  <option value="1">开启</option>
-                  <option value="0">关闭</option>
-                </select>
+                <span class="cfg-switch-line"><span id="cfgEnabledTxt">开启</span><input id="cfgEnabled" class="dev-switch" type="checkbox" checked></span>
               </label>
             </div>
           </div>
@@ -174,10 +171,7 @@
             <h3>低电量省电</h3>
             <div class="cfg-grid">
               <label class="cfg-field">低电量省电
-                <select id="cfgPowerSave">
-                  <option value="1">开启</option>
-                  <option value="0">关闭</option>
-                </select>
+                <span class="cfg-switch-line"><span id="cfgPowerSaveTxt">开启</span><input id="cfgPowerSave" class="dev-switch" type="checkbox" checked></span>
               </label>
               <label class="cfg-field">省电电量阈值（%）
                 <input id="cfgPowerPct" type="number" min="5" max="50">
@@ -186,22 +180,22 @@
                 <input id="cfgPowerClock" type="number" min="2" max="45">
               </label>
             </div>
-            <div class="dev-range" style="margin-top:10px;max-width:430px">
-              <span style="font-size:12px;color:var(--dim);min-width:116px">省电模式亮度</span>
-              <input id="cfgPowerBright" type="range" min="1" max="100" step="1" value="22">
-              <output id="cfgPowerBrightOut">--%</output>
-            </div>
-            <div class="sub" style="margin-top:6px">低电量省电时使用的背光亮度（1–100%，100% 为满亮度），随下方保存设置写入</div>
           </div>
         </div>
         <div style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
           <div class="card-head" style="margin-bottom:8px">
-            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">屏幕亮度</h3>
-            <span class="hint" id="cfgBrightnessHint">拖动滑块调节设备背光（1–100%）</span>
+            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">亮度设置</h3>
+            <span class="hint" id="cfgBrightnessHint">省电模式亮度保存后生效 · 屏幕亮度拖动即时生效（1–100%）</span>
           </div>
-          <div class="dev-range">
-            <input id="cfgBrightness" type="range" min="1" max="100" step="1" value="44">
-            <output id="cfgBrightnessOut">--%</output>
+          <div class="cfg-bright-grid">
+            <div class="cfg-bright-item">
+              <div class="cfg-bright-head"><span>省电模式亮度</span><b id="cfgPowerBrightOut">--%</b></div>
+              <input id="cfgPowerBright" type="range" min="1" max="100" step="1" value="22">
+            </div>
+            <div class="cfg-bright-item">
+              <div class="cfg-bright-head"><span>屏幕亮度</span><b id="cfgBrightnessOut">--%</b></div>
+              <input id="cfgBrightness" type="range" min="1" max="100" step="1" value="44">
+            </div>
           </div>
         </div>
         <div class="cfg-actions">
@@ -283,7 +277,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=2"></script>
-<script src="app.js?v=4"></script>
+<script src="device.js?v=3"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

@@ -619,6 +619,59 @@ def _api_plugins_repo_install(handler, xwebd, body, query):
                 "style": style_id, "files": uploaded + 1, "apply": apply_r,
             }
 
+        if ptype == "sticker_pack":
+            mf = plugin.get("manifest")
+            if not isinstance(mf, dict):
+                rel_m = plugin.get("manifest")
+                mf = json.loads(_repo_http_get(rel_m, timeout=15).decode("utf-8")) if rel_m else {}
+            install_root = mf.get("install_root") or ("stickers/" + (mf.get("style_id") or pid))
+            files = list(mf.get("files") or [])
+            if not files:
+                for pack in (mf.get("sticker_packs") or []):
+                    for st in (pack.get("stickers") or []):
+                        rel_f = st.get("path")
+                        if rel_f:
+                            files.append({"path": rel_f, "target": rel_f.rsplit("/", 1)[-1]})
+            if not files:
+                return {"ok": False, "error": "manifest 缺少表情包文件列表"}, 400
+            uploaded = 0
+            errors = []
+            targets = []
+            for f in files:
+                rel_f = f.get("path")
+                target = f.get("target") or str(rel_f or "").rsplit("/", 1)[-1]
+                repo_rel = rel_f if str(rel_f or "").startswith(pid + "/") else (pid + "/" + str(rel_f or ""))
+                try:
+                    blob = _repo_http_get(repo_rel, timeout=20)
+                except Exception as e:
+                    errors.append("%s 下载失败: %s" % (target, e))
+                    if len(errors) >= 3:
+                        break
+                    continue
+                up = _xwebd_upload_plugin_file(xwebd, install_root + "/" + target, blob, timeout=60)
+                if not up or up.get("error"):
+                    errors.append("%s 上传失败: %s" % (target, (up or {}).get("error", "unknown")))
+                    if len(errors) >= 3:
+                        break
+                else:
+                    uploaded += 1
+                    targets.append(target)
+            if errors:
+                return {
+                    "ok": False,
+                    "error": "表情包文件写入失败: %s" % "; ".join(errors[:3]),
+                    "uploaded": uploaded,
+                }, 502
+            list_text = "\n".join(targets) + "\n"
+            up = _xwebd_upload_plugin_file(xwebd, install_root + "/files.list",
+                                           list_text.encode("utf-8"), timeout=30)
+            if not up or up.get("error"):
+                return {"ok": False, "error": "写入 files.list 失败: %s" % (up or {}).get("error", "unknown")}, 502
+            return {
+                "ok": True, "id": pid, "name": plugin_name, "type": ptype,
+                "installed": True, "files": uploaded + 1, "root": install_root,
+            }
+
         return {"ok": False, "error": "不支持的插件类型: %s" % ptype}, 400
     except Exception as e:
         logger.exception("远程插件安装异常: %s", e)
