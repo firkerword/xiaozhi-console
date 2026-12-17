@@ -182,13 +182,16 @@
               <label class="cfg-field">省电电量阈值（%）
                 <input id="cfgPowerPct" type="number" min="5" max="50">
               </label>
-              <label class="cfg-field">省电背光亮度（50-400）
-                <input id="cfgPowerBright" type="number" min="50" max="400" step="10">
-              </label>
               <label class="cfg-field">省电显示时长（秒）
                 <input id="cfgPowerClock" type="number" min="2" max="45">
               </label>
             </div>
+            <div class="dev-range" style="margin-top:10px;max-width:430px">
+              <span style="font-size:12px;color:var(--dim);min-width:116px">省电模式亮度</span>
+              <input id="cfgPowerBright" type="range" min="1" max="100" step="1" value="22">
+              <output id="cfgPowerBrightOut">--%</output>
+            </div>
+            <div class="sub" style="margin-top:6px">低电量省电时使用的背光亮度（1–100%，100% 为满亮度），随下方保存设置写入</div>
           </div>
         </div>
         <div style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">

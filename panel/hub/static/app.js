@@ -168,7 +168,11 @@
       setVal('cfgEnabled', String(src.enabled == null ? 1 : src.enabled));
       setVal('cfgPowerSave', String(src.power_save == null ? 1 : src.power_save));
       setVal('cfgPowerPct', src.power_save_pct == null ? 20 : src.power_save_pct);
-      setVal('cfgPowerBright', src.power_save_bright == null ? 200 : src.power_save_bright);
+      var pbRaw = Number(src.power_save_bright == null ? 200 : src.power_save_bright);
+      var pbPct = Math.max(1, Math.min(100, Math.round(pbRaw / 9)));
+      setVal('cfgPowerBright', pbPct);
+      var pbo = $('cfgPowerBrightOut');
+      if(pbo) pbo.textContent = (($('cfgPowerBright') || {}).value || pbPct) + '%';
       setVal('cfgPowerClock', src.power_save_clock_sec == null ? 10 : src.power_save_clock_sec);
     }
 
@@ -254,6 +258,12 @@
       });
     });
 
+  (function initPowerBrightSlider(){
+    var sl = $('cfgPowerBright'), out = $('cfgPowerBrightOut');
+    if(!sl) return;
+    sl.addEventListener('input', function(){ if(out) out.textContent = sl.value + '%'; });
+  })();
+
   async function loadClockBrightness(){
     try{
       var r = await api('panel/api/backlight');
@@ -304,7 +314,7 @@
         enabled: Number($('cfgEnabled').value),
         power_save: Number($('cfgPowerSave').value),
         power_save_pct: Number($('cfgPowerPct').value),
-        power_save_bright: Number($('cfgPowerBright').value),
+        power_save_bright: Math.max(10, Math.min(900, Math.round(Number($('cfgPowerBright').value) * 9))),
         power_save_clock_sec: Number($('cfgPowerClock').value)
       };
       var r = await api('api/config', {
