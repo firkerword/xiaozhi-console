@@ -54,6 +54,12 @@
     if(h > 0) return h + '小时 ' + m + '分';
     return m + '分钟';
   }
+  function fmtMinutes(m){
+    m = Math.floor(Number(m || 0));
+    if(m <= 0) return '--';
+    var h = Math.floor(m / 60), mm = m % 60;
+    return h > 0 ? (h + ' 小时 ' + mm + ' 分钟') : (mm + ' 分钟');
+  }
   function fmtTime(ts){
     if(!ts) return '--';
     try { return new Date(Number(ts) * 1000).toLocaleString(); } catch(e){ return '--'; }
@@ -178,10 +184,19 @@
       }).join('');
       var batteryHtml = '';
       if(bt.voltage_uv){
-        var v = (bt.voltage_uv / 1000000).toFixed(2) + ' V';
-        var i = (Math.abs(bt.current_ua || 0) / 1000).toFixed(0) + ' mA';
-        batteryHtml = '<div class="dev-line" style="margin-top:10px"><span>电池状态</span><b>' + (bt.charging ? '充电中' : '放电/待机') + ' · ' + esc(v) + ' · ' + esc(i) +
-          (bt.est_full_mah ? ' · 估算 ' + esc(bt.est_full_mah) + ' mAh' : '') + '</b></div>';
+        var v = (Number(bt.voltage_uv) / 1000000).toFixed(2) + ' V';
+        var i = (Math.abs(Number(bt.current_ua || 0)) / 1000).toFixed(0) + ' mA';
+        var brows = [];
+        brows.push(['电池状态', (bt.charging ? '充电中' : '放电/待机') + (bt.status ? '（' + bt.status + '）' : '')]);
+        brows.push(['当前电量', (bt.capacity != null ? bt.capacity : '--') + '%']);
+        brows.push(['电池电压', v]);
+        brows.push(['电池电流', i]);
+        if(bt.est_full_mah > 0) brows.push(['估算容量', bt.est_full_mah + ' mAh']);
+        if(bt.charging && bt.est_charge_min > 0) brows.push(['预计充满', fmtMinutes(bt.est_charge_min)]);
+        else if(!bt.charging && bt.est_remain_min > 0) brows.push(['预计可用', fmtMinutes(bt.est_remain_min)]);
+        if(bt.fake_low_flag) brows.push(['低电标记', '已触发']);
+        batteryHtml = '<div class="plugin-detail" style="margin-top:10px"><div style="font-weight:800;color:var(--accent);margin-bottom:4px">电池详情</div>' +
+          brows.map(function(r){ return '<div class="dev-line"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>'; }).join('') + '</div>';
       }
       var diagHtml = '';
       if(diag.items && diag.items.length){
