@@ -31,6 +31,7 @@
   function jsonOpts(method, body){
     return { method: method || 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body || {}) };
   }
+  function sectionBody(){ return $('devBody-' + state.active); }
   function bind(id, fn){
     var el = $(id);
     if(el) el.addEventListener('click', fn);
@@ -99,25 +100,31 @@
     return false;
   }
 
-  async function activate(){
-    setSubtab(state.active);
+  async function activate(name){
+    if(!name || name === 'overview'){
+      await ensureConnected(false);
+      await renderOverviewPanel();
+      return;
+    }
+    state.active = name;
     await ensureConnected(false);
     await renderActive();
   }
-
-  function setSubtab(name){
-    state.active = name;
-    document.querySelectorAll('#devTabs .subtab').forEach(function(b){
-      b.classList.toggle('active', b.getAttribute('data-dev') === name);
-    });
+  async function overview(){
+    await ensureConnected(false);
+    await renderOverviewPanel();
   }
   async function refresh(force){
     if(force) state.connected = false;
     await ensureConnected(force);
     await renderActive();
   }
+  async function refreshActive(){
+    if(state.active && state.active !== 'overview'){ await refresh(true); }
+    else { state.connected = false; await ensureConnected(true); await renderOverviewPanel(); }
+  }
   async function renderActive(){
-    var body = $('devBody');
+    var body = sectionBody();
     if(!body) return;
     body.innerHTML = '<div class="dev-loading">加载中…</div>';
     try{
@@ -127,8 +134,7 @@
         bind('devRetryConn', function(){ refresh(true); });
         return;
       }
-      if(state.active === 'overview') await renderOverview();
-      else if(state.active === 'plugins') await renderPlugins();
+      if(state.active === 'plugins') await renderPlugins();
       else if(state.active === 'assistant') await renderAssistant();
       else if(state.active === 'files') await renderFiles();
       else if(state.active === 'logs') await renderLogs();
@@ -139,79 +145,64 @@
     }
   }
 
-  /* ==================== 设备状态 ==================== */
-  async function renderOverview(){
-    var rs = await Promise.all([
-      panelApi('/api/status'),
-      panelApi('/api/plugin/battery/status'),
-      panelApi('/api/xwebd/diag')
-    ]);
-    var st = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
-    var bt = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
-    var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
-    var body = $('devBody');
-    var items = [
-      ['设备型号', st.model || '--'],
-      ['CPU', st.cpu || '--'],
-      ['内核', (st.kernel || '--').split(' ').slice(0, 3).join(' ')],
-      ['CPU 占用', (st.cpu_usage != null ? st.cpu_usage + '%' : '--')],
-      ['WiFi', st.wifi_connected ? ('已连接 ' + (st.wifi_ip || '')) : '未连接'],
-      ['运行时间', fmtUptime(st.uptime_s)],
-      ['内存', st.mem_total_kb ? (Math.round(st.mem_free_kb / 1024 * 10) / 10 + ' MB / ' + Math.round(st.mem_total_kb / 1024) + ' MB 可用') : '--'],
-      ['存储', st.disk_total_kb ? (Math.round(st.disk_free_kb / 1024 * 10) / 10 + ' MB 可用 / ' + Math.round(st.disk_total_kb / 1024) + ' MB') : '--'],
-      ['电量', (st.battery_cap != null ? st.battery_cap + '%' : '--')],
-      ['语音助手', st.assistant_running ? ('运行中 ' + (st.assistant_version || '')) : (st.assistant_installed ? '未运行' : '未安装')]
-    ];
-    var statsHtml = items.map(function(x){
-      return '<div class="dev-stat"><div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div></div>';
-    }).join('');
-    var batteryHtml = '';
-    if(bt.voltage_uv){
-      var v = (bt.voltage_uv / 1000000).toFixed(2) + ' V';
-      var i = (Math.abs(bt.current_ua || 0) / 1000).toFixed(0) + ' mA';
-      batteryHtml = '<div class="dev-line"><span>电池状态</span><b>' + (bt.charging ? '充电中' : '放电/待机') + ' · ' + esc(v) + ' · ' + esc(i) + '</b></div>' +
-        (bt.est_full_mah ? '<div class="dev-line"><span>估算容量</span><b>' + esc(bt.est_full_mah) + ' mAh</b></div>' : '') +
-        (bt.charging && bt.est_charge_min > 0 ? '<div class="dev-line"><span>预计充满</span><b>' + Math.floor(bt.est_charge_min / 60) + ' 小时 ' + (bt.est_charge_min % 60) + ' 分</b></div>' : '') +
-        (!bt.charging && bt.est_remain_min > 0 ? '<div class="dev-line"><span>预计可用</span><b>' + Math.floor(bt.est_remain_min / 60) + ' 小时 ' + (bt.est_remain_min % 60) + ' 分</b></div>' : '');
+  /* ==================== 概览里的设备运行状态（原设备状态板块融合） ==================== */
+  async function renderOverviewPanel(){
+    var box = $('overviewDeviceStatus');
+    if(!box) return;
+    if(!state.connected){
+      box.innerHTML = '<div class="card" style="margin-top:14px"><div class="dev-banner warn">设备管理服务未连接；请确认 Panel 后端已启动。</div></div>';
+      return;
     }
-    var diagHtml = '';
-    if(diag.items && diag.items.length){
-      diagHtml = '<ul class="diag-list">' + diag.items.map(function(it){
-        return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || (it.ok ? '正常' : '异常')) + '</b></li>';
-      }).join('') + '</ul>';
-    }else{
-      diagHtml = '<div class="sub">暂无自检数据</div>';
-    }
-    body.innerHTML =
-      '<div class="dev-two">' +
-        '<div class="card dev-card">' +
-          '<div class="card-head"><h2>设备状态</h2><span class="hint">来源：xwebd / Panel</span></div>' +
-          '<div class="dev-grid">' + statsHtml + '</div>' +
-          '<div style="margin-top:14px">' + batteryHtml + '</div>' +
-        '</div>' +
-        '<div class="card dev-card">' +
-          '<div class="card-head"><h2>快捷操作</h2></div>' +
-          '<div class="inline-actions">' +
-            '<button class="btn primary sm" id="devOvRefresh" type="button">刷新状态</button>' +
-            '<button class="btn sm" id="devOvCleanup" type="button">清理垃圾文件</button>' +
-            '<button class="btn sm ghost" id="devOvGoPlugins" type="button">插件与表情包</button>' +
-            '<button class="btn sm ghost" id="devOvGoLogs" type="button">查看日志</button>' +
+    box.innerHTML = '<div class="dev-loading">加载设备运行状态…</div>';
+    try{
+      var rs = await Promise.all([
+        panelApi('/api/status'),
+        panelApi('/api/plugin/battery/status'),
+        panelApi('/api/xwebd/diag')
+      ]);
+      var st = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
+      var bt = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
+      var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
+      var items = [
+        ['设备型号', st.model || '--'],
+        ['CPU', st.cpu || '--'],
+        ['CPU 占用', (st.cpu_usage != null ? st.cpu_usage + '%' : '--')],
+        ['运行时间', fmtUptime(st.uptime_s)],
+        ['内存可用', st.mem_total_kb ? (Math.round(st.mem_free_kb / 1024 * 10) / 10 + ' MB / ' + Math.round(st.mem_total_kb / 1024) + ' MB') : '--'],
+        ['存储可用', st.disk_total_kb ? (Math.round(st.disk_free_kb / 1024 * 10) / 10 + ' MB / ' + Math.round(st.disk_total_kb / 1024) + ' MB') : '--'],
+        ['语音助手', st.assistant_running ? ('运行中 ' + (st.assistant_version || '')) : (st.assistant_installed ? '未运行' : '未安装')],
+        ['xwebd 自检', diag.summary || ((diag.items && diag.items.length) ? (diag.items.length + ' 项') : '--')]
+      ];
+      var statsHtml = items.map(function(x){
+        return '<div class="dev-stat"><div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div></div>';
+      }).join('');
+      var batteryHtml = '';
+      if(bt.voltage_uv){
+        var v = (bt.voltage_uv / 1000000).toFixed(2) + ' V';
+        var i = (Math.abs(bt.current_ua || 0) / 1000).toFixed(0) + ' mA';
+        batteryHtml = '<div class="dev-line" style="margin-top:10px"><span>电池状态</span><b>' + (bt.charging ? '充电中' : '放电/待机') + ' · ' + esc(v) + ' · ' + esc(i) +
+          (bt.est_full_mah ? ' · 估算 ' + esc(bt.est_full_mah) + ' mAh' : '') + '</b></div>';
+      }
+      var diagHtml = '';
+      if(diag.items && diag.items.length){
+        diagHtml = '<details class="plugin-detail" style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:var(--accent)">查看 xwebd 自检明细（' + diag.items.length + ' 项）</summary>' +
+          '<ul class="diag-list" style="margin-top:8px">' + diag.items.map(function(it){
+            return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || (it.ok ? '正常' : '异常')) + '</b></li>';
+          }).join('') + '</ul></details>';
+      }
+      box.innerHTML =
+        '<div class="card" style="margin-top:14px">' +
+          '<div class="card-head"><h2>设备运行状态</h2>' +
+            '<div class="inline-actions"><span class="hint">' + esc((st.kernel || '').split(' ').slice(0, 3).join(' ')) + '</span>' +
+            '<button class="btn sm ghost" id="ovDevRefresh" type="button">刷新</button></div>' +
           '</div>' +
-          '<div class="card-head" style="margin-top:16px"><h3>xwebd 自检</h3><span class="hint">' + esc(diag.summary || '') + '</span></div>' +
-          diagHtml +
-        '</div>' +
-      '</div>';
-    bind('devOvRefresh', function(){ renderActive(); });
-    bind('devOvCleanup', async function(){
-      if(!confirm('确定清理设备垃圾文件？将清理日志/旧版本备份/临时上传文件，不会删除 sair、xwebd、test.sh。')) return;
-      var r = await panelApi('/api/files/cleanup', jsonOpts('POST', {}));
-      if(r.ok && !r.data.error){
-        toast('清理完成' + (r.data.cleaned_files ? '，清理 ' + r.data.cleaned_files + ' 个文件' : ''));
-        renderActive();
-      }else toast('清理失败：' + ((r.data && r.data.error) || '未知错误'));
-    });
-    bind('devOvGoPlugins', function(){ setSubtab('plugins'); renderActive(); });
-    bind('devOvGoLogs', function(){ setSubtab('logs'); renderActive(); });
+          '<div class="dev-grid">' + statsHtml + '</div>' +
+          batteryHtml + diagHtml +
+        '</div>';
+      bind('ovDevRefresh', function(){ renderOverviewPanel(); });
+    }catch(e){
+      box.innerHTML = '<div class="card" style="margin-top:14px"><div class="dev-banner bad">设备运行状态读取失败：' + esc(e && e.message || e) + '</div></div>';
+    }
   }
 
   /* ==================== 插件与表情包 ==================== */
@@ -292,7 +283,7 @@
       repoHtml = '<div class="dev-banner warn">' + esc(repoErr || '插件仓库暂无可安装插件') + '</div>';
     }
 
-    var body = $('devBody');
+    var body = sectionBody();
     body.innerHTML =
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>已安装插件</h2><div class="inline-actions"><span class="hint">xwebd 插件网关</span><button class="btn sm ghost" id="devPlgRefresh" type="button">刷新</button></div></div>' +
@@ -381,7 +372,7 @@
     var wakeOk = !!(wake && wake.available !== false && wake.main_word !== undefined);
     var listening = cfg.listening_mode || 'autostop';
     var volume = (cfg.volume != null && cfg.volume >= 0) ? cfg.volume : 20;
-    var body = $('devBody');
+    var body = sectionBody();
     body.innerHTML =
       '<div class="dev-two">' +
         '<div class="card dev-card">' +
@@ -489,7 +480,7 @@
         '<td class="num">' + (f.is_dir ? '' : '<button class="btn sm danger" data-del-file="' + esc(full) + '" type="button">删除</button>') + '</td>' +
       '</tr>';
     }).join('');
-    var body = $('devBody');
+    var body = sectionBody();
     body.innerHTML =
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>设备文件</h2><span class="hint">仅允许 /var/upgrade 等安全目录</span></div>' +
@@ -552,7 +543,7 @@
 
   /* ==================== 日志 ==================== */
   async function renderLogs(){
-    var body = $('devBody');
+    var body = sectionBody();
     var src = state.logsSource;
     var r;
     if(src === 'panel'){
@@ -602,7 +593,7 @@
         '<td>' + esc(p.desc || '--') + '</td>' +
       '</tr>';
     }).join('');
-    $('devBody').innerHTML =
+    sectionBody().innerHTML =
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>设备进程</h2><div class="inline-actions"><span class="hint">按内存占用排序 · ' + procs.length + ' 个进程</span><button class="btn sm ghost" id="devProcRefresh" type="button">刷新</button></div></div>' +
         '<div class="table-wrap"><table class="dev-table"><thead><tr><th>进程</th><th style="text-align:right">PID</th><th style="text-align:right">内存</th><th>状态</th><th>分类</th><th>说明</th></tr></thead><tbody>' +
@@ -648,7 +639,7 @@
       svcRow('USB 存储卡', 'usb_lun', svcs.usb_lun),
       svcRow('音频预缓存', 'audio_precache', svcs.audio_precache)
     ].join('');
-    $('devBody').innerHTML =
+    sectionBody().innerHTML =
       '<div class="dev-two even">' +
         '<div class="card dev-card">' +
           '<div class="card-head"><h2>xwebd 内核</h2><span class="hint">v' + esc(ver.version || '--') + '</span></div>' +
@@ -689,7 +680,7 @@
       if(r.ok && !r.data.error){ toast('xwebd 配置已保存'); renderActive(); }
       else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
     });
-    $('devBody').querySelectorAll('[data-svc-toggle]').forEach(function(sw){
+    sectionBody().querySelectorAll('[data-svc-toggle]').forEach(function(sw){
       sw.addEventListener('change', async function(){
         var key = sw.getAttribute('data-svc-toggle');
         var on = sw.checked;
@@ -727,15 +718,7 @@
     toast = ctx.toast;
     pill = ctx.pill;
     getHub = ctx.getHub;
-    document.querySelectorAll('#devTabs .subtab').forEach(function(b){
-      b.addEventListener('click', function(){
-        setSubtab(b.getAttribute('data-dev'));
-        renderActive();
-      });
-    });
-    var rb = $('devRefreshBtn');
-    if(rb) rb.addEventListener('click', function(){ refresh(true); });
   }
 
-  window.XZDevice = { init: init, activate: activate };
+  window.XZDevice = { init: init, activate: activate, overview: overview, refreshActive: refreshActive };
 })();

@@ -325,3 +325,12 @@ table.dev-table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:5
 .dev-banner.bad{background:rgba(248,113,113,.10);border:1px solid rgba(248,113,113,.28);color:#fca5a5}
 .dev-banner.info{background:rgba(90,214,255,.09);border:1px solid rgba(90,214,255,.25);color:#bae6fd}
 .inline-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* 一级导航扁平化：9 个顶级分类，紧凑排列 */
+.tabs{gap:4px;flex-wrap:nowrap}
+.tab{padding:8px 11px;font-size:13px;gap:6px}
+.tab svg{width:14px;height:14px}
+@media (max-width:1120px){
+  .topbar-inner{gap:10px}
+  .tabs{order:3;width:100%;max-width:100%}
+}

@@ -42,9 +42,29 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/></svg>
         微聊
       </button>
-      <button class="tab" role="tab" id="tab-device" data-tab="device" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/></svg>
-        设备管理
+      <button class="tab" role="tab" id="tab-plugins" data-tab="plugins" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11H19V7a2 2 0 0 0-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4a2 2 0 0 0-2 2v4h1.5a2.5 2.5 0 0 1 0 5H2v4a2 2 0 0 0 2 2h4v-1.5a2.5 2.5 0 0 1 5 0V22h4a2 2 0 0 0 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/></svg>
+        插件
+      </button>
+      <button class="tab" role="tab" id="tab-assistant" data-tab="assistant" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>
+        助手
+      </button>
+      <button class="tab" role="tab" id="tab-files" data-tab="files" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        文件
+      </button>
+      <button class="tab" role="tab" id="tab-logs" data-tab="logs" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>
+        日志
+      </button>
+      <button class="tab" role="tab" id="tab-processes" data-tab="processes" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+        进程
+      </button>
+      <button class="tab" role="tab" id="tab-system" data-tab="system" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.1 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9c.06.4.4.8 1.56 1.03H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/></svg>
+        系统
       </button>
     </nav>
   </div>
@@ -107,6 +127,7 @@
         </div>
       </div>
     </div>
+    <div id="overviewDeviceStatus"><div class="dev-loading">正在加载设备运行状态…</div></div>
   </section>
 
   <!-- ==================== 时钟 ==================== -->
@@ -212,32 +233,38 @@
     </div>
   </section>
 
-  <!-- ==================== 设备管理（原生分板块） ==================== -->
-  <section class="view" id="view-device" role="tabpanel" aria-labelledby="tab-device" hidden>
-    <div class="dev-top">
-      <div>
-        <div class="dev-title">设备管理</div>
-        <div class="sub" id="devConnText">正在连接设备管理服务…</div>
-      </div>
-      <div class="dev-top-actions">
-        <span class="pill muted" id="devConnPill">未连接</span>
-        <button class="btn sm ghost" id="devRefreshBtn" type="button">刷新当前页</button>
-      </div>
-    </div>
-    <div class="subtabs" id="devTabs" role="tablist" aria-label="设备管理板块">
-      <button class="subtab active" data-dev="overview" type="button">设备状态</button>
-      <button class="subtab" data-dev="plugins" type="button">插件与表情包</button>
-      <button class="subtab" data-dev="assistant" type="button">语音助手</button>
-      <button class="subtab" data-dev="files" type="button">文件</button>
-      <button class="subtab" data-dev="logs" type="button">日志</button>
-      <button class="subtab" data-dev="processes" type="button">进程</button>
-      <button class="subtab" data-dev="system" type="button">系统与服务</button>
-    </div>
-    <div id="devBody"><div class="dev-loading">打开「设备管理」后自动连接设备…</div></div>
+  <!-- ==================== 插件与表情包 ==================== -->
+  <section class="view" id="view-plugins" role="tabpanel" aria-labelledby="tab-plugins" hidden>
+    <div id="devBody-plugins"><div class="dev-loading">加载插件列表…</div></div>
+  </section>
+
+  <!-- ==================== 语音助手 ==================== -->
+  <section class="view" id="view-assistant" role="tabpanel" aria-labelledby="tab-assistant" hidden>
+    <div id="devBody-assistant"><div class="dev-loading">加载语音助手信息…</div></div>
+  </section>
+
+  <!-- ==================== 文件 ==================== -->
+  <section class="view" id="view-files" role="tabpanel" aria-labelledby="tab-files" hidden>
+    <div id="devBody-files"><div class="dev-loading">加载设备文件…</div></div>
+  </section>
+
+  <!-- ==================== 日志 ==================== -->
+  <section class="view" id="view-logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
+    <div id="devBody-logs"><div class="dev-loading">加载日志…</div></div>
+  </section>
+
+  <!-- ==================== 进程 ==================== -->
+  <section class="view" id="view-processes" role="tabpanel" aria-labelledby="tab-processes" hidden>
+    <div id="devBody-processes"><div class="dev-loading">加载进程列表…</div></div>
+  </section>
+
+  <!-- ==================== 系统与服务 ==================== -->
+  <section class="view" id="view-system" role="tabpanel" aria-labelledby="tab-system" hidden>
+    <div id="devBody-system"><div class="dev-loading">加载系统信息…</div></div>
   </section>
 
   <div class="foot" id="foot">
-    小智控制台 · 待机时钟 · 微聊 · 设备管理　|　数据每 3 秒自动刷新
+    小智控制台 · 概览 · 时钟 · 微聊 · 插件 · 助手 · 文件 · 日志 · 进程 · 系统　|　数据自动刷新
   </div>
 </main>
 

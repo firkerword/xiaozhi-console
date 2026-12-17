@@ -38,6 +38,7 @@
   var busy = false;
   var cfgDirty = false;
   var activeTab = 'overview';
+  var DEVICE_TABS = ['plugins','assistant','files','logs','processes','system'];
     var wxLastSig = '';
   var wxBusy = false;
   var wxErrorShown = false;
@@ -47,10 +48,10 @@
   /* ---------- Tab 切换 ---------- */
   function tabFromHash(){
     var h = (location.hash || '').replace(/^#/, '');
-    return ['overview','clock','wechat','device'].indexOf(h) >= 0 ? h : 'overview';
+    return ['overview','clock','wechat','plugins','assistant','files','logs','processes','system'].indexOf(h) >= 0 ? h : 'overview';
   }
   function switchTab(name, updateHash){
-    if(['overview','clock','wechat','device'].indexOf(name) < 0) name = 'overview';
+    if(['overview','clock','wechat','plugins','assistant','files','logs','processes','system'].indexOf(name) < 0) name = 'overview';
     activeTab = name;
     document.querySelectorAll('.tab').forEach(function(b){
       var on = b.getAttribute('data-tab') === name;
@@ -65,8 +66,10 @@
       try{ history.replaceState(null, '', '#' + name); }
       catch(e){ location.hash = name; }
     }
-    if(name === 'device'){
-      if(window.XZDevice && window.XZDevice.activate) window.XZDevice.activate();
+    if(name === 'overview'){
+      if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
+    }else if(DEVICE_TABS.indexOf(name) >= 0){
+      if(window.XZDevice && window.XZDevice.activate) window.XZDevice.activate(name);
     }else if(name === 'wechat'){
       wxRefresh(true);
     }else if(name === 'clock'){
@@ -507,10 +510,16 @@
     }
   }
 
-  $('btnRefresh').addEventListener('click', function(){ fetchHub(); toast('已刷新'); });
+  $('btnRefresh').addEventListener('click', function(){
+    fetchHub();
+    if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
+    toast('已刷新');
+  });
   $('btnRefreshTop').addEventListener('click', function(){
     fetchHub();
     if(activeTab === 'wechat') wxRefresh(true);
+    if(activeTab === 'overview' && window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
+    if(DEVICE_TABS.indexOf(activeTab) >= 0 && window.XZDevice && window.XZDevice.refreshActive) window.XZDevice.refreshActive();
     toast('已刷新');
   });
   $('btnScan').addEventListener('click', scanDevices);
