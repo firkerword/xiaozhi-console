@@ -267,7 +267,7 @@
         var packs = [
           { id: '', name: '原厂动画', desc: '系统默认表情' },
           { id: 'karen', name: '凯伦像素眼', desc: '18 种情绪像素眼' },
-          { id: 'oled', name: 'OLED 灵动大眼', desc: '128x64 OLED 白色大眼' }
+          { id: 'oled', name: 'OLED 灵动大眼', desc: '18 种情绪平滑矢量大眼' }
         ];
         var packHtml = packs.map(function(pk){
           var has = pk.id === '' || styleList.indexOf(pk.id) >= 0;
