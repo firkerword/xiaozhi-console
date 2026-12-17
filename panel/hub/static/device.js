@@ -787,6 +787,17 @@
     var data = (r.data && !r.data.error) ? r.data : {};
     var procs = (data.processes || []).slice().sort(function(a, b){ return (b.rss || 0) - (a.rss || 0); });
     var rows = procs.map(function(p){
+      var btns = '';
+      if(p.controllable){
+        if(p.running){
+          btns += '<button class="btn sm" data-proc-action="restart" data-proc-name="' + esc(p.name) + '" data-proc-cat="' + esc(p.category || '') + '" type="button">重启</button>';
+          btns += '<button class="btn sm danger" data-proc-action="stop" data-proc-name="' + esc(p.name) + '" data-proc-cat="' + esc(p.category || '') + '" type="button">停止</button>';
+        }else{
+          btns += '<button class="btn sm primary" data-proc-action="start" data-proc-name="' + esc(p.name) + '" data-proc-cat="' + esc(p.category || '') + '" type="button">启动</button>';
+        }
+      }else{
+        btns = '<span class="hint">受保护</span>';
+      }
       return '<tr>' +
         '<td class="file-name">' + esc(p.name || '--') + '</td>' +
         '<td class="num">' + esc(p.pid || '--') + '</td>' +
@@ -794,16 +805,39 @@
         '<td>' + (p.running ? pill('运行中','ok') : pill('未运行','muted')) + '</td>' +
         '<td>' + esc(p.category || '--') + '</td>' +
         '<td>' + esc(p.desc || '--') + '</td>' +
+        '<td><div class="inline-actions" style="gap:5px;flex-wrap:nowrap">' + btns + '</div></td>' +
       '</tr>';
     }).join('');
-    sectionBody().innerHTML =
+    var body = sectionBody();
+    body.innerHTML =
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>设备进程</h2><div class="inline-actions"><span class="hint">按内存占用排序 · ' + procs.length + ' 个进程</span><button class="btn sm ghost" id="devProcRefresh" type="button">刷新</button></div></div>' +
-        '<div class="table-wrap"><table class="dev-table"><thead><tr><th>进程</th><th style="text-align:right">PID</th><th style="text-align:right">内存</th><th>状态</th><th>分类</th><th>说明</th></tr></thead><tbody>' +
-        (rows || '<tr><td colspan="6" style="color:var(--dim);text-align:center;padding:18px">暂无进程数据</td></tr>') +
+        '<div class="card-head"><h2>设备进程</h2><div class="inline-actions"><span class="hint">按内存占用排序 · ' + procs.length + ' 个 · 可控进程支持启动/停止/重启</span><button class="btn sm ghost" id="devProcRefresh" type="button">刷新</button></div></div>' +
+        '<div class="table-wrap"><table class="dev-table"><thead><tr><th>进程</th><th style="text-align:right">PID</th><th style="text-align:right">内存</th><th>状态</th><th>分类</th><th>说明</th><th>操作</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="7" style="color:var(--dim);text-align:center;padding:18px">暂无进程数据</td></tr>') +
         '</tbody></table></div>' +
       '</div>';
     bind('devProcRefresh', function(){ renderActive(); });
+    body.querySelectorAll('[data-proc-action]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var action = btn.getAttribute('data-proc-action');
+        var name = btn.getAttribute('data-proc-name');
+        var cat = btn.getAttribute('data-proc-cat') || '';
+        var actLabel = action === 'stop' ? '停止' : (action === 'restart' ? '重启' : '启动');
+        var warn = (action !== 'start' && (cat === '核心' || cat === '系统')) ? '\n\n该进程属于核心/系统进程，操作可能影响设备功能，请再次确认。' : '';
+        if(action !== 'start' && !confirm('确定' + actLabel + '进程「' + name + '」？' + warn)) return;
+        var oldText = btn.textContent;
+        busyBtn(btn, true, '处理中…');
+        var rr = await panelApi('/api/processes/control', jsonOpts('POST', {name:name, action:action}));
+        if(rr.ok && rr.data && !rr.data.error){
+          toast('已发送' + actLabel + '指令');
+          await new Promise(function(resolve){ setTimeout(resolve, 600); });
+          renderActive();
+        }else{
+          busyBtn(btn, false, oldText);
+          toast('操作失败：' + ((rr.data && rr.data.error) || '未知错误'));
+        }
+      });
+    });
   }
 
   /* ==================== 系统与服务 ==================== */
@@ -826,21 +860,21 @@
     var envHtml = (aenv.items || []).map(function(it){
       return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || '') + '</b></li>';
     }).join('');
-    function svcRow(label, key, obj){
-      if(!obj) return '';
-      var on = obj.running != null ? obj.running : (obj.enabled != null ? obj.enabled : obj.deployed);
-      var canToggle = (key === 'led' || key === 'key_backlight' || key === 'audio_precache' || key === 'usb_lun');
-      var shown = key === 'led' ? obj.enabled : (key === 'key_backlight' ? obj.enabled : (key === 'audio_precache' ? obj.enabled : (key === 'usb_lun' ? obj.enabled : on)));
-      return '<div class="dev-toggle-row"><span>' + esc(label) + ' ' + (shown ? pill('开启','ok') : pill('关闭','muted')) + '</span>' +
-        (canToggle ? '<input class="dev-switch" type="checkbox" data-svc-toggle="' + esc(key) + '"' + (shown ? ' checked' : '') + '>' : '') + '</div>';
+    function svcRow(label, key, on, checked, canToggle, hint){
+      return '<div class="dev-toggle-row"><span>' + esc(label) + ' ' + (on ? pill('开启','ok') : pill('关闭','muted')) +
+        (hint ? ' <span class="hint">' + esc(hint) + '</span>' : '') + '</span>' +
+        (canToggle ? '<input class="dev-switch" type="checkbox" data-svc-toggle="' + esc(key) + '"' + (checked ? ' checked' : '') + '>' : '') + '</div>';
     }
     var svcHtml = [
-      svcRow('xwebd 面板内核', 'xwebd', svcs.xwebd),
-      svcRow('语音助手 sair', 'sair', svcs.sair),
-      svcRow('呼吸灯', 'led', svcs.led),
-      svcRow('按键背光', 'key_backlight', svcs.key_backlight),
-      svcRow('USB 存储卡', 'usb_lun', svcs.usb_lun),
-      svcRow('音频预缓存', 'audio_precache', svcs.audio_precache)
+      svcRow('xwebd 面板内核', 'xwebd', !!(svcs.xwebd && svcs.xwebd.running), false, false, '受保护'),
+      svcRow('面板开机自启动', 'autostart', !!(svcs.xwebd && svcs.xwebd.autostart), !!(svcs.xwebd && svcs.xwebd.autostart), true, '写入 test.sh'),
+      svcRow('语音助手 sair', 'sair', !!(svcs.sair && svcs.sair.running), false, false, '受保护'),
+      svcRow('Telnet 终端', 'telnet', !!(svcs.telnet && svcs.telnet.running), !!(svcs.telnet && svcs.telnet.running), true, '调试用'),
+      svcRow('呼吸灯', 'led', !!(svcs.led && svcs.led.enabled), !!(svcs.led && svcs.led.enabled), true),
+      svcRow('按键背光', 'key_backlight', !!(svcs.key_backlight && svcs.key_backlight.enabled), !!(svcs.key_backlight && svcs.key_backlight.enabled), true),
+      svcRow('USB 存储卡', 'usb_lun', !!(svcs.usb_lun && svcs.usb_lun.enabled), !!(svcs.usb_lun && svcs.usb_lun.enabled), true),
+      svcRow('音频预缓存', 'audio_precache', !!(svcs.audio_precache && svcs.audio_precache.enabled), !!(svcs.audio_precache && svcs.audio_precache.enabled), true),
+      svcRow('启动看门狗', 'boot_watchdog', !!(svcs.boot_watchdog && svcs.boot_watchdog.deployed), false, false, (svcs.boot_watchdog && svcs.boot_watchdog.running) ? '运行中' : '安全机制·受保护')
     ].join('');
     sectionBody().innerHTML =
       '<div class="dev-two even">' +
@@ -887,8 +921,12 @@
       sw.addEventListener('change', async function(){
         var key = sw.getAttribute('data-svc-toggle');
         var on = sw.checked;
+        if(key === 'autostart' && !on && !confirm('确定关闭 xwebd 开机自启动？关闭后设备重启将不会自动启动面板，需要手动运行。')){
+          sw.checked = true;
+          return;
+        }
         var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:key, action: on ? 'enable' : 'disable'}));
-        if(r.ok && !r.data.error){ toast((on ? '已开启 ' : '已关闭 ') + key); renderActive(); }
+        if(r.ok && r.data && !r.data.error){ toast((on ? '已开启 ' : '已关闭 ') + key); renderActive(); }
         else { sw.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
       });
     });
