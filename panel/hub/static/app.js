@@ -164,9 +164,6 @@
       setVal('cfgIdle', src.idle_sec == null ? 30 : src.idle_sec);
       setVal('cfgClock', src.clock_sec == null ? 30 : src.clock_sec);
       setVal('cfgVoiceEnd', src.voice_end_sec == null ? 20 : src.voice_end_sec);
-      setVal('cfgHome', src.home_longpress_ms == null ? 1600 : src.home_longpress_ms);
-      setVal('cfgEnterTrigger', String(src.enter_trigger == null ? 0 : src.enter_trigger));
-      updateTriggerUi();
       var ce = $('cfgEnabled'); if(ce) ce.checked = Number(src.enabled == null ? 1 : src.enabled) !== 0;
       var cp = $('cfgPowerSave'); if(cp) cp.checked = Number(src.power_save == null ? 1 : src.power_save) !== 0;
       syncCfgSwitchLabels();
@@ -189,15 +186,6 @@
     var e = $('cfgEnabled'), p = $('cfgPowerSave');
     if(e && $('cfgEnabledTxt')) $('cfgEnabledTxt').textContent = e.checked ? '开启' : '关闭';
     if(p && $('cfgPowerSaveTxt')) $('cfgPowerSaveTxt').textContent = p.checked ? '开启' : '关闭';
-  }
-  function updateTriggerUi(){
-    var sel = $('cfgEnterTrigger'), label = $('cfgHomeLabel'), home = $('cfgHome');
-    if(!sel) return;
-    var mode = Number(sel.value || 0);
-    var isLong = (mode === 0 || mode === 2);
-    if(label) label.textContent = mode === 2 ? '长按返回键时长（毫秒）' : (mode === 0 ? '长按 HOME 时长（毫秒）' : '长按时长（当前模式未使用）');
-    if(home) home.disabled = !isLong;
-    if(home && home.parentElement) home.parentElement.style.opacity = isLong ? '1' : '.55';
   }
 
   /* ---------- 时钟风格 ---------- */
@@ -266,7 +254,7 @@
   }
 
   /* ---------- 时钟设置 ---------- */
-  ['cfgIdle','cfgClock','cfgVoiceEnd','cfgEnterTrigger','cfgHome','cfgEnabled','cfgPowerSave','cfgPowerPct','cfgPowerBright','cfgPowerClock']
+  ['cfgIdle','cfgClock','cfgVoiceEnd','cfgEnabled','cfgPowerSave','cfgPowerPct','cfgPowerBright','cfgPowerClock']
     .forEach(function(id){
       var el = $(id);
       if(!el) return;
@@ -274,12 +262,10 @@
         cfgDirty = true;
         $('cfgHint').textContent = '有未保存的修改';
         if(id === 'cfgEnabled' || id === 'cfgPowerSave') syncCfgSwitchLabels();
-        if(id === 'cfgEnterTrigger') updateTriggerUi();
       }
       el.addEventListener('input', markDirty);
       el.addEventListener('change', markDirty);
     });
-  updateTriggerUi();
 
   (function initPowerBrightSlider(){
     var sl = $('cfgPowerBright'), out = $('cfgPowerBrightOut');
@@ -333,8 +319,6 @@
         idle_sec: Number($('cfgIdle').value),
         clock_sec: Number($('cfgClock').value),
         voice_end_sec: Number($('cfgVoiceEnd').value),
-        enter_trigger: Number($('cfgEnterTrigger').value),
-        home_longpress_ms: Number($('cfgHome').value),
         enabled: $('cfgEnabled').checked ? 1 : 0,
         power_save: $('cfgPowerSave').checked ? 1 : 0,
         power_save_pct: Number($('cfgPowerPct').value),

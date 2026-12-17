@@ -159,17 +159,6 @@
               <label class="cfg-field">语音结束回时钟（秒）
                 <input id="cfgVoiceEnd" type="number" min="1" max="120">
               </label>
-              <label class="cfg-field">进入时钟方式
-                <select id="cfgEnterTrigger">
-                  <option value="0">长按 HOME</option>
-                  <option value="1">双击 HOME</option>
-                  <option value="2">长按返回键</option>
-                  <option value="3">短按返回键</option>
-                </select>
-              </label>
-              <label class="cfg-field"><span id="cfgHomeLabel">长按 HOME 唤出（毫秒）</span>
-                <input id="cfgHome" type="number" min="300" max="5000" step="100">
-              </label>
               <label class="cfg-field">待机时钟功能
                 <span class="cfg-switch-line"><span id="cfgEnabledTxt">开启</span><input id="cfgEnabled" class="dev-switch" type="checkbox" checked></span>
               </label>
@@ -286,6 +275,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=22"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
