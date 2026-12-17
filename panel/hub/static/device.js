@@ -233,24 +233,25 @@
     stopDemoTimer();
     var rs = await Promise.all([
       panelApi('/api/plugins'),
-      panelApi('/api/plugins/repo' + (forceRepo ? '?refresh=1' : '')),
       panelApi('/api/plugin/eyes/status'),
       panelApi('/api/services'),
       panelApi('/api/backlight'),
       panelApi('/api/plugin/wakecfg/config'),
       panelApi('/api/plugin/battery/status'),
-      panelApi('/api/plugin/battery/config')
+      panelApi('/api/plugin/battery/config'),
+      panelApi('/api/plugins/repo/settings')
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
-    var repo = (rs[1].data && !rs[1].data.error) ? rs[1].data : null;
-    var repoErr = (rs[1].data && rs[1].data.error) || (!rs[1].ok ? '无法连接插件仓库' : '');
-    var eyes = (rs[2].data && !rs[2].data.error) ? rs[2].data : null;
-    var svcs = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
-    var bl = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
-    var wake = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
-    var batt = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
-    var bcfg = (rs[7].data && !rs[7].data.error) ? rs[7].data : {};
+    var repo = state.repoCache || null;
+    var repoErr = '';
+    var eyes = (rs[1].data && !rs[1].data.error) ? rs[1].data : null;
+    var svcs = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
+    var bl = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
+    var wake = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
+    var batt = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
+    var bcfg = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
+    var repoSettings = (rs[7].data && !rs[7].data.error) ? rs[7].data : {mode:'direct', custom:'', presets:[]};
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
@@ -343,8 +344,9 @@
       '</div>';
     }).join('') + '</div>' : '<div class="sub">暂无已安装插件</div>';
 
-    var repoHtml = '';
-    if(repo && repo.plugins && repo.plugins.length){
+    function buildRepoHtml(repo, repoErr){
+      var repoHtml = '';
+      if(repo && repo.plugins && repo.plugins.length){
       repoHtml = '<div class="plugin-grid">' + repo.plugins.map(function(p){
         var mf = p.manifest || {};
         var isInstalled = !!(installedMap[p.plugin_name || p.id]);
@@ -384,9 +386,23 @@
       }).join('') + '</div>';
     }else{
       repoHtml = '<div class="dev-banner warn">' + esc(repoErr || '插件仓库暂无可安装插件') + '</div>';
+      }
+      return repoHtml;
     }
+    var repoHtml = repo ? buildRepoHtml(repo, '') : '<div class="dev-loading">正在读取插件仓库…</div>';
 
     var body = sectionBody();
+    var repoPresets = (repoSettings.presets && repoSettings.presets.length) ? repoSettings.presets : [
+      {id:'direct', name:'GitHub 直连', prefix:''},
+      {id:'ghproxy', name:'ghproxy.net', prefix:'https://ghproxy.net/'},
+      {id:'ghproxy_com', name:'gh-proxy.com', prefix:'https://gh-proxy.com/'},
+      {id:'ghfast', name:'ghfast.top', prefix:'https://ghfast.top/'}
+    ];
+    var repoProxyMode = repoSettings.mode || 'direct';
+    var repoProxyOpts = repoPresets.map(function(p){
+      return '<option value="' + esc(p.id) + '"' + (p.id === repoProxyMode ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+    }).join('') + '<option value="custom"' + (repoProxyMode === 'custom' ? ' selected' : '') + '>自定义代理</option>';
+    var customRowStyle = repoProxyMode === 'custom' ? '' : ' style="display:none"';
     body.innerHTML =
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>已安装插件</h2><div class="inline-actions"><span class="hint">xwebd 插件网关</span><button class="btn sm ghost" id="devPlgRefresh" type="button">刷新</button></div></div>' +
@@ -394,14 +410,68 @@
         installedHtml +
       '</div>' +
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint">' +
+        '<div class="card-head"><h2>插件下载设置</h2><div class="inline-actions"><span class="hint">GitHub 仓库下载代理</span></div></div>' +
+        '<div class="cfg-grid">' +
+          '<label class="cfg-field">GitHub 代理<select id="plgGhProxyMode">' + repoProxyOpts + '</select></label>' +
+          '<label class="cfg-field" id="plgGhProxyCustomRow"' + customRowStyle + '><span>自定义代理地址</span><input id="plgGhProxyCustom" type="text" value="' + esc(repoSettings.custom || '') + '" placeholder="https://代理前缀/ 或 https://代理/{url}"></label>' +
+        '</div>' +
+        '<div class="inline-actions" style="margin-top:10px"><button class="btn sm primary" id="plgGhProxySave" type="button">保存代理设置</button><span class="hint">只影响插件仓库下载；支持前缀或 {url} 占位符</span></div>' +
+      '</div>' +
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint" id="devRepoMeta">' +
           esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
         '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
-        repoHtml +
+        '<div id="devRepoBox">' + repoHtml + '</div>' +
       '</div>';
 
     bind('devPlgRefresh', function(){ renderActive(); });
-    bind('devRepoRefresh', function(){ renderPlugins(true); });
+    bind('devRepoRefresh', function(){ loadRepo(true); });
+    function bindRepoInstall(scope){
+      if(!scope) return;
+      scope.querySelectorAll('[data-repo-install]').forEach(function(btn){
+        btn.addEventListener('click', async function(){
+          var id = btn.getAttribute('data-repo-install');
+          if(!confirm('确定从插件仓库安装/更新「' + id + '」到设备？')) return;
+          var oldText = btn.textContent;
+          busyBtn(btn, true, '安装中，请稍候…');
+          var r = await panelApi('/api/plugins/repo/install', jsonOpts('POST', {id:id}));
+          busyBtn(btn, false, oldText);
+          if(r.ok && r.data && r.data.ok){
+            toast('安装完成：' + id + (r.data.style ? '（风格 ' + r.data.style + ' 已应用）' : ''));
+            renderPlugins(false);
+          }else{
+            toast('安装失败：' + ((r.data && r.data.error) || ('HTTP ' + r.status)));
+          }
+        });
+      });
+    }
+    async function loadRepo(force){
+      var seq = (state.repoSeq = (state.repoSeq || 0) + 1);
+      var box = $('devRepoBox');
+      if(!box) return;
+      if(!state.repoCache) box.innerHTML = '<div class="dev-loading">正在读取插件仓库…</div>';
+      try{
+        var rr = await panelApi('/api/plugins/repo' + (force ? '?refresh=1' : ''));
+        if(seq !== state.repoSeq) return;
+        var rdata = (rr.data && !rr.data.error) ? rr.data : null;
+        var rerr = (rr.data && rr.data.error) || (!rr.ok ? '无法连接插件仓库' : '');
+        if(rdata){
+          state.repoCache = rdata;
+          var cur = $('devRepoBox');
+          if(cur){ cur.innerHTML = buildRepoHtml(rdata, ''); bindRepoInstall(cur); }
+          var meta = $('devRepoMeta');
+          if(meta) meta.textContent = (rdata.repo || 'firkerword/xiaozhi-zhiban') + (rdata.updated ? ' · ' + rdata.updated : '');
+        }else{
+          if(state.repoCache && force){ toast('刷新插件仓库失败：' + rerr); return; }
+          var cur2 = $('devRepoBox');
+          if(cur2) cur2.innerHTML = buildRepoHtml(null, rerr);
+        }
+      }catch(e){
+        if(seq !== state.repoSeq) return;
+        var cur3 = $('devRepoBox');
+        if(cur3 && !state.repoCache) cur3.innerHTML = buildRepoHtml(null, '无法连接插件仓库: ' + (e && e.message || e));
+      }
+    }
     body.querySelectorAll('[data-plugin-restart]').forEach(function(btn){
       btn.addEventListener('click', async function(){
         var name = btn.getAttribute('data-plugin-restart');
@@ -659,22 +729,28 @@
       if(r.ok && r.data && r.data.ok !== false && !r.data.error) toast('唤醒词已保存，重启设备后生效');
       else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
     });
-    body.querySelectorAll('[data-repo-install]').forEach(function(btn){
-      btn.addEventListener('click', async function(){
-        var id = btn.getAttribute('data-repo-install');
-        if(!confirm('确定从插件仓库安装/更新「' + id + '」到设备？')) return;
-        var oldText = btn.textContent;
-        busyBtn(btn, true, '安装中，请稍候…');
-        var r = await panelApi('/api/plugins/repo/install', jsonOpts('POST', {id:id}));
-        busyBtn(btn, false, oldText);
-        if(r.ok && r.data && r.data.ok){
-          toast('安装完成：' + id + (r.data.style ? '（风格 ' + r.data.style + ' 已应用）' : ''));
-          renderPlugins(false);
-        }else{
-          toast('安装失败：' + ((r.data && r.data.error) || ('HTTP ' + r.status)));
-        }
-      });
+    var proxyModeSel = $('plgGhProxyMode'), proxyCustomRow = $('plgGhProxyCustomRow');
+    function syncProxyCustomRow(){ if(proxyModeSel && proxyCustomRow) proxyCustomRow.style.display = proxyModeSel.value === 'custom' ? '' : 'none'; }
+    if(proxyModeSel) proxyModeSel.addEventListener('change', syncProxyCustomRow);
+    syncProxyCustomRow();
+    bind('plgGhProxySave', async function(){
+      var b = $('plgGhProxySave'); busyBtn(b, true, '保存中…');
+      var customEl = $('plgGhProxyCustom');
+      var r = await panelApi('/api/plugins/repo/settings', jsonOpts('POST', {
+        mode: proxyModeSel ? proxyModeSel.value : 'direct',
+        custom: customEl ? customEl.value.trim() : ''
+      }));
+      busyBtn(b, false, '保存代理设置');
+      if(r.ok && r.data && r.data.ok !== false && !r.data.error){
+        toast('GitHub 代理设置已保存');
+        state.repoCache = null;
+        loadRepo(true);
+      }else{
+        toast('保存失败：' + ((r.data && r.data.error) || ('HTTP ' + r.status)));
+      }
     });
+    bindRepoInstall($('devRepoBox'));
+    loadRepo(forceRepo);
   }
 
   /* ==================== 语音助手 ==================== */

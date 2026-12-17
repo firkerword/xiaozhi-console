@@ -52,8 +52,25 @@ PLUGIN_REPO_BASE = os.environ.get(
     "XIAOZHI_PLUGIN_REPO_BASE",
     "https://raw.githubusercontent.com/firkerword/xiaozhi-zhiban/main/plugins/",
 ).rstrip("/") + "/"
+GITHUB_PROXY_PRESETS = [
+    {"id": "direct", "name": "GitHub ??", "prefix": ""},
+    {"id": "ghproxy", "name": "ghproxy.net", "prefix": "https://ghproxy.net/"},
+    {"id": "ghproxy_com", "name": "gh-proxy.com", "prefix": "https://gh-proxy.com/"},
+    {"id": "ghfast", "name": "ghfast.top", "prefix": "https://ghfast.top/"},
+]
+_GITHUB_PROXY_PRESET_MAP = {item["id"]: item for item in GITHUB_PROXY_PRESETS}
+_PLUGIN_PROXY_FILE = os.environ.get("XIAOZHI_PLUGIN_PROXY_FILE", "").strip()
+if not _PLUGIN_PROXY_FILE:
+    _PLUGIN_PROXY_FILE = ("/data/xiaozhi_plugin_proxy.json"
+                          if os.path.isdir("/data") else
+                          os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugin_proxy.json"))
+_PLUGIN_REPO_CACHE_FILE = os.path.join(os.path.dirname(_PLUGIN_PROXY_FILE),
+                                       "xiaozhi_plugin_repo_cache.json")
+_PLUGIN_PROXY_LOCK = threading.Lock()
+_PLUGIN_PROXY_CACHE = {"loaded": False, "mode": "direct", "custom": ""}
 _PLUGIN_REPO_CACHE = {"ts": 0.0, "data": None}
 _PLUGIN_REPO_LOCK = threading.Lock()
+_PLUGIN_REPO_REFRESHING = False
 
 XWEBD_PORT = 8080
 CLOCK_PORT = 8090
@@ -462,47 +479,224 @@ def _api_plugins_install(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugins/install", data=body)
 
 
+def _load_plugin_proxy_settings():
+    """?????? GitHub ?????HAOS ???? /data??"""
+    with _PLUGIN_PROXY_LOCK:
+        if _PLUGIN_PROXY_CACHE.get("loaded"):
+            return {"mode": _PLUGIN_PROXY_CACHE["mode"],
+                    "custom": _PLUGIN_PROXY_CACHE["custom"]}
+        mode = "direct"
+        custom = ""
+        if os.path.exists(_PLUGIN_PROXY_FILE):
+            try:
+                with open(_PLUGIN_PROXY_FILE, "r", encoding="utf-8") as f:
+                    obj = json.load(f)
+                if isinstance(obj, dict):
+                    mode = str(obj.get("mode") or "direct").strip()
+                    custom = str(obj.get("custom") or "").strip()
+            except Exception as e:
+                logger.warning("??????????: %s", e)
+        if mode not in _GITHUB_PROXY_PRESET_MAP and mode != "custom":
+            mode = "direct"
+        _PLUGIN_PROXY_CACHE.update(loaded=True, mode=mode, custom=custom)
+        return {"mode": mode, "custom": custom}
+
+
+def _save_plugin_proxy_settings(mode, custom):
+    with _PLUGIN_PROXY_LOCK:
+        _PLUGIN_PROXY_CACHE.update(loaded=True, mode=mode, custom=custom)
+    try:
+        parent = os.path.dirname(_PLUGIN_PROXY_FILE)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
+        tmp = _PLUGIN_PROXY_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"mode": mode, "custom": custom}, f, ensure_ascii=False)
+        os.replace(tmp, _PLUGIN_PROXY_FILE)
+    except Exception as e:
+        logger.warning("??????????: %s", e)
+        return False
+    return True
+
+
+def _effective_plugin_proxy_prefix(mode, custom):
+    if mode == "custom":
+        return (custom or "").strip()
+    preset = _GITHUB_PROXY_PRESET_MAP.get(mode)
+    return preset["prefix"] if preset else ""
+
+
+def _plugin_repo_settings_public():
+    cfg = _load_plugin_proxy_settings()
+    prefix = _effective_plugin_proxy_prefix(cfg["mode"], cfg["custom"])
+    return {
+        "ok": True,
+        "mode": cfg["mode"],
+        "custom": cfg["custom"],
+        "proxy_prefix": prefix,
+        "presets": GITHUB_PROXY_PRESETS,
+        "repo_base": PLUGIN_REPO_BASE,
+    }
+
+
+def _plugin_proxy_url(url):
+    """?????? GitHub URL ????? URL?? GitHub ???????"""
+    if not (url.startswith("https://raw.githubusercontent.com/")
+            or url.startswith("https://github.com/")
+            or url.startswith("https://codeload.github.com/")):
+        return url
+    cfg = _load_plugin_proxy_settings()
+    prefix = _effective_plugin_proxy_prefix(cfg["mode"], cfg["custom"])
+    if not prefix:
+        return url
+    if "{url}" in prefix:
+        return prefix.replace("{url}", url)
+    if not prefix.endswith("/"):
+        prefix += "/"
+    return prefix + url
+
+
 def _repo_http_get(rel_path, timeout=12):
-    """从插件仓库拉取文件（仅允许仓库内相对路径）。"""
+    """??????????????????????? GitHub ????"""
     rel = str(rel_path or "").strip()
     if (not rel or rel.startswith("/") or ".." in rel or "\\" in rel
             or any(ord(ch) < 32 for ch in rel)):
         raise ValueError("invalid repo path")
     url = PLUGIN_REPO_BASE + url_quote(rel, safe="/")
-    # 绕过 GitHub raw CDN 5 分钟缓存，保证插件索引/更新及时生效
+    # ?? GitHub raw CDN 5 ???????????/??????
     url += ("&" if "?" in url else "?") + "ts=%d" % int(time.time())
+    url = _plugin_proxy_url(url)
     req = Request(url, headers={"User-Agent": "xiaozhi-console/1.0"})
     with urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
 
-def _fetch_plugin_repo(force=False):
-    now = time.time()
+def _load_repo_disk_cache():
+    try:
+        if not os.path.exists(_PLUGIN_REPO_CACHE_FILE):
+            return None
+        with open(_PLUGIN_REPO_CACHE_FILE, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        if isinstance(obj, dict) and isinstance(obj.get("plugins"), list):
+            return obj
+    except Exception as e:
+        logger.warning("????????????: %s", e)
+    return None
+
+
+def _save_repo_disk_cache(data):
+    try:
+        parent = os.path.dirname(_PLUGIN_REPO_CACHE_FILE)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
+        tmp = _PLUGIN_REPO_CACHE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, _PLUGIN_REPO_CACHE_FILE)
+    except Exception as e:
+        logger.warning("????????????: %s", e)
+
+
+def _clear_plugin_repo_cache():
+    global _PLUGIN_REPO_CACHE
     with _PLUGIN_REPO_LOCK:
-        cached = _PLUGIN_REPO_CACHE.get("data")
-        if not force and cached is not None and (now - _PLUGIN_REPO_CACHE.get("ts", 0)) < 300:
-            return cached
+        _PLUGIN_REPO_CACHE = {"ts": 0.0, "data": None}
+    try:
+        if os.path.exists(_PLUGIN_REPO_CACHE_FILE):
+            os.remove(_PLUGIN_REPO_CACHE_FILE)
+    except Exception:
+        pass
+
+
+def _download_plugin_repo():
     idx = json.loads(_repo_http_get("index.json", timeout=10).decode("utf-8"))
+    items = idx.get("plugins", []) if isinstance(idx, dict) else []
+    rels = []
+    for item in items:
+        rel = item.get("manifest") if isinstance(item, dict) else None
+        if rel and rel not in rels:
+            rels.append(rel)
+    manifests = {}
+    if rels:
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+            def _get_manifest(rel):
+                return json.loads(_repo_http_get(rel, timeout=8).decode("utf-8"))
+            with ThreadPoolExecutor(max_workers=min(6, len(rels))) as ex:
+                futs = {rel: ex.submit(_get_manifest, rel) for rel in rels}
+                for rel, fut in futs.items():
+                    try:
+                        manifests[rel] = fut.result()
+                    except Exception as e:
+                        manifests[rel] = e
+        except Exception:
+            for rel in rels:
+                try:
+                    manifests[rel] = json.loads(_repo_http_get(rel, timeout=8).decode("utf-8"))
+                except Exception as e:
+                    manifests[rel] = e
     plugins = []
-    for item in idx.get("plugins", []):
+    for item in items:
+        if not isinstance(item, dict):
+            continue
         entry = dict(item)
         rel_manifest = item.get("manifest")
         if rel_manifest:
-            try:
-                entry["manifest"] = json.loads(_repo_http_get(rel_manifest, timeout=10).decode("utf-8"))
-            except Exception as e:
-                entry["manifest_error"] = str(e)
+            mf = manifests.get(rel_manifest)
+            if isinstance(mf, Exception):
+                entry["manifest_error"] = str(mf)
+            elif isinstance(mf, dict):
+                entry["manifest"] = mf
         plugins.append(entry)
-    data = {
+    cfg = _load_plugin_proxy_settings()
+    return {
         "ok": True,
         "repo": idx.get("repo", ""),
         "updated": idx.get("updated", ""),
         "base_url": idx.get("base_url", PLUGIN_REPO_BASE),
+        "proxy_mode": cfg["mode"],
         "plugins": plugins,
     }
+
+
+def _refresh_plugin_repo_bg():
+    global _PLUGIN_REPO_REFRESHING
+    try:
+        data = _download_plugin_repo()
+        with _PLUGIN_REPO_LOCK:
+            _PLUGIN_REPO_CACHE["ts"] = time.time()
+            _PLUGIN_REPO_CACHE["data"] = data
+        _save_repo_disk_cache(data)
+    except Exception as e:
+        logger.warning("??????????: %s", e)
+    finally:
+        with _PLUGIN_REPO_LOCK:
+            _PLUGIN_REPO_REFRESHING = False
+
+
+def _fetch_plugin_repo(force=False):
+    """????????????????????????????????"""
+    global _PLUGIN_REPO_REFRESHING
+    now = time.time()
     with _PLUGIN_REPO_LOCK:
-        _PLUGIN_REPO_CACHE["ts"] = now
+        cached = _PLUGIN_REPO_CACHE.get("data")
+        if cached is None:
+            disk = _load_repo_disk_cache()
+            if disk is not None:
+                cached = disk
+                _PLUGIN_REPO_CACHE["data"] = disk
+                _PLUGIN_REPO_CACHE["ts"] = 0.0
+        age = now - _PLUGIN_REPO_CACHE.get("ts", 0.0)
+        if not force and cached is not None:
+            if age >= 300 and not _PLUGIN_REPO_REFRESHING:
+                _PLUGIN_REPO_REFRESHING = True
+                threading.Thread(target=_refresh_plugin_repo_bg, daemon=True).start()
+            return cached
+    data = _download_plugin_repo()
+    with _PLUGIN_REPO_LOCK:
+        _PLUGIN_REPO_CACHE["ts"] = time.time()
         _PLUGIN_REPO_CACHE["data"] = data
+    _save_repo_disk_cache(data)
     return data
 
 
@@ -526,6 +720,37 @@ def _xwebd_upload_plugin_file(xwebd, filename, data, timeout=60):
         if attempt < 2:
             time.sleep(0.35)
     return res
+
+
+@_api_route("GET", "/api/plugins/repo/settings")
+def _api_plugins_repo_settings_get(handler, xwebd, body, query):
+    return _plugin_repo_settings_public()
+
+
+@_api_route("POST", "/api/plugins/repo/settings")
+def _api_plugins_repo_settings_set(handler, xwebd, body, query):
+    body = body if isinstance(body, dict) else {}
+    mode = str(body.get("mode") or "direct").strip()
+    custom = str(body.get("custom") or "").strip()
+    if mode not in _GITHUB_PROXY_PRESET_MAP and mode != "custom":
+        return {"ok": False, "error": "??? GitHub ????"}, 400
+    if mode == "custom":
+        if not custom:
+            return {"ok": False, "error": "??????????"}, 400
+        if not (custom.startswith("http://") or custom.startswith("https://")):
+            return {"ok": False, "error": "???????? http:// ? https:// ??"}, 400
+        if any(ch.isspace() for ch in custom):
+            return {"ok": False, "error": "?????????????"}, 400
+    else:
+        # ????????????????????? custom
+        if custom and not (custom.startswith("http://") or custom.startswith("https://")):
+            custom = ""
+    if not _save_plugin_proxy_settings(mode, custom):
+        return {"ok": False, "error": "???????????? /data ?????"}, 500
+    _clear_plugin_repo_cache()
+    out = _plugin_repo_settings_public()
+    out["saved"] = True
+    return out
 
 
 @_api_route("GET", "/api/plugins/repo")
