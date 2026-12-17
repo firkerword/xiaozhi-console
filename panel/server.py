@@ -414,6 +414,12 @@ def _api_demo_echo(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugin/demo/echo", data=body or {})
 
 
+@_api_route("GET", "/api/plugin/demo/crash")
+@_requires_xwebd
+def _api_demo_crash(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/demo/crash")
+
+
 @_api_route("POST", "/api/stickers/apply")
 @_requires_xwebd
 def _api_stickers_apply(handler, xwebd, body, query):
