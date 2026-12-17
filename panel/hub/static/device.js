@@ -321,12 +321,10 @@
       }
       var extraBtns = '';
       if(p.name === 'demo'){
-        extraBtns += '<button class="btn sm primary" data-demo-test="1" type="button">重新检测</button>';
+        extraBtns += '<button class="btn sm primary" data-demo-test="1" type="button">运行测试</button>';
         extra += '<div class="plugin-detail plugin-settings" id="demoTestPanel">' +
-          '<div class="plugin-set-row" style="justify-content:space-between;gap:8px"><span id="demoTestState" style="color:var(--dim)">尚未检测</span>' +
-          '<button class="btn sm" data-demo-crash="1" type="button">崩溃隔离测试</button></div>' +
-          '<div class="demo-diag"><div class="diag-items" id="demoDiagList"></div></div>' +
-          '<div class="hint" id="demoTestTime" style="text-align:right;font-variant-numeric:tabular-nums">自动检测中…</div></div>';
+          '<div class="hint" style="display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums"><span id="demoTestState" style="color:var(--dim)">尚未检测</span><span id="demoTestTime">--:--:--</span></div>' +
+          '<div class="demo-diag"><div class="diag-items" id="demoDiagList"></div></div></div>';
       }
       if(p.name === 'files') extraBtns += '<button class="btn sm primary" data-open-tab="files" type="button">进入</button>';
       if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
@@ -459,9 +457,9 @@
       var panel = $('demoTestPanel'), list = $('demoDiagList'); if(!panel || !list) return;
       var items = [
         {key:'online', name:'插件进程'},
-        {key:'ping', name:'网关通信 / ping'},
-        {key:'echo', name:'请求回显 / echo'},
-        {key:'crash', name:'崩溃隔离 / crash'}
+        {key:'ping', name:'ping 通信'},
+        {key:'echo', name:'echo 回显'},
+        {key:'crash', name:'崩溃隔离'}
       ];
       function sleep(ms){ return new Promise(function(res){ setTimeout(res, ms); }); }
       async function dget(path, opts){
@@ -491,73 +489,63 @@
         var stEl = $('demoTestState'); if(!stEl) return;
         var safeOk = demoRes.online && demoRes.online.ok && demoRes.ping && demoRes.ping.ok && demoRes.echo && demoRes.echo.ok;
         var crashFail = demoRes.crash && !demoRes.crash.ok;
-        var txt = crashFail ? '崩溃隔离异常' : (safeOk ? (demoRes.crash && demoRes.crash.ok ? '全部通过' : '安全项通过') : '存在异常');
-        var color = (crashFail || !safeOk) ? 'var(--bad)' : 'var(--ok)';
+        var txt = crashFail ? '存在异常' : (safeOk ? (demoRes.crash && demoRes.crash.ok ? '全部通过' : '安全项通过') : '存在异常');
+        var color = txt === '存在异常' ? 'var(--bad)' : 'var(--ok)';
         if(stEl.textContent !== txt) stEl.textContent = txt;
         if(stEl.style.color !== color) stEl.style.color = color;
       }
+      function stamp(){ var t = $('demoTestTime'); if(t) t.textContent = '最近 ' + new Date().toLocaleTimeString(); }
       async function checkOnline(){
         try{
           var d = await dget('/api/plugins'); var arr = d.plugins || [], p = null;
           for(var i=0;i<arr.length;i++){ if(arr[i].name === 'demo'){ p = arr[i]; break; } }
-          if(!p) return {ok:false, msg:'未找到 demo 插件'};
-          if(p.disabled) return {ok:false, msg:'已停用（可手动重启）'};
+          if(!p) return {ok:false, msg:'未找到'};
+          if(p.disabled) return {ok:false, msg:'已停用'};
           if(!p.online) return {ok:false, msg:'离线'};
-          return {ok:true, msg:'运行中 · PID ' + (p.pid || '--') + (p.mem_kb ? ' · ' + p.mem_kb + ' KB' : '') + (p.restarts ? ' · 重启 ' + p.restarts + ' 次' : '')};
-        }catch(e){ return {ok:false, msg:'读取失败：' + e.message}; }
+          return {ok:true, msg:'通过'};
+        }catch(e){ return {ok:false, msg:'读取失败'}; }
       }
       async function checkPing(verbose){
         try{
           var t0 = Date.now(); var d = await dget('/api/plugin/demo/ping'); var ms = Date.now() - t0;
           if(!d || d.ok !== true || d.plugin !== 'demo') return {ok:false, msg:'返回异常'};
-          return {ok:true, msg:'通过' + (verbose ? ' · ' + ms + ' ms' : '')};
-        }catch(e){ return {ok:false, msg:'失败：' + e.message}; }
+          return {ok:true, msg:'通过' + (verbose ? ' ' + ms + 'ms' : '')};
+        }catch(e){ return {ok:false, msg:'失败'}; }
       }
       async function checkEcho(verbose){
         try{
           var t0 = Date.now();
           var d = await dget('/api/plugin/demo/echo', jsonOpts('POST', {msg:'hello', source:'test'}));
           var ms = Date.now() - t0;
-          if(!d || d.plugin !== 'demo' || d.method !== 'POST') return {ok:false, msg:'回显字段异常'};
+          if(!d || d.plugin !== 'demo' || d.method !== 'POST') return {ok:false, msg:'字段异常'};
           var b = String(d.body || '');
-          if(b.indexOf('hello') < 0 || b.indexOf('test') < 0) return {ok:false, msg:'回显内容不一致'};
-          return {ok:true, msg:'通过 · 回显一致' + (verbose ? ' · ' + ms + ' ms' : '')};
-        }catch(e){ return {ok:false, msg:'失败：' + e.message}; }
+          if(b.indexOf('hello') < 0 || b.indexOf('test') < 0) return {ok:false, msg:'内容不一致'};
+          return {ok:true, msg:'通过' + (verbose ? ' ' + ms + 'ms' : '')};
+        }catch(e){ return {ok:false, msg:'失败'}; }
       }
       async function runSafe(manual){
-        if(state.demoBusy) return;
-        state.demoBusy = true;
-        var btn = body.querySelector('[data-demo-test]'), stEl = $('demoTestState'), timeEl = $('demoTestTime');
+        var stEl = $('demoTestState');
         if(manual){
-          if(btn) busyBtn(btn, true, '检测中…');
           renderRows();
           if(demoRes.crash) apply('crash', demoRes.crash);
           ['online','ping','echo'].forEach(function(k){ setItem(k, 'running', '检测中…'); });
           if(stEl){ stEl.textContent = '检测中…'; stEl.style.color = 'var(--accent)'; }
-          await sleep(120); apply('online', await checkOnline());
-          await sleep(120); apply('ping', await checkPing(true));
-          await sleep(120); apply('echo', await checkEcho(true));
+          await sleep(100); apply('online', await checkOnline());
+          await sleep(100); apply('ping', await checkPing(true));
+          await sleep(100); apply('echo', await checkEcho(true));
         }else{
           apply('online', await checkOnline());
-          var p = await checkPing(true);
+          var p = await checkPing(false);
           var prevP = demoRes.ping;
           if(p.ok && prevP && prevP.ok){ demoRes.ping = p; } else { apply('ping', p); }
           var e = await checkEcho(false);
           var prevE = demoRes.echo;
           if(e.ok && prevE && prevE.ok){ demoRes.echo = e; } else { apply('echo', e); }
         }
-        summary();
-        if(timeEl) timeEl.textContent = '最近检测 ' + new Date().toLocaleTimeString() + ' · 每 10 秒静默刷新';
-        state.demoBusy = false;
-        if(btn) busyBtn(btn, false, '重新检测');
+        summary(); stamp();
       }
       async function runCrash(){
-        if(state.demoBusy) return;
-        state.demoBusy = true;
-        var btn = body.querySelector('[data-demo-crash]'), stEl = $('demoTestState'), timeEl = $('demoTestTime');
-        if(btn) busyBtn(btn, true, '测试中…');
-        if(stEl){ stEl.textContent = '崩溃隔离测试中…'; stEl.style.color = 'var(--accent)'; }
-        setItem('crash', 'running', '注入崩溃…');
+        setItem('crash', 'running', '测试中…');
         var before = 0;
         try{ var d0 = await dget('/api/plugins'); var arr0 = d0.plugins || []; for(var i=0;i<arr0.length;i++){ if(arr0[i].name === 'demo'){ before = arr0[i].restarts || 0; break; } } }catch(e){}
         var t0 = Date.now();
@@ -575,28 +563,40 @@
         }
         var sec = ((Date.now() - t0) / 1000).toFixed(1);
         if(recovered){
-          var okMsg = '通过 · 崩溃已隔离，' + sec + ' 秒后自动恢复' + (after > before ? ' · 重启 ' + (after - before) + ' 次' : '');
+          var okMsg = '通过 ' + sec + 's 恢复' + (after > before ? ' · 重启' : '');
           demoRes.crash = {ok:true, msg:okMsg};
           setItem('crash', 'ok', okMsg);
         }else{
-          var failMsg = '失败 · 插件未自动恢复，可点「重启」恢复';
-          demoRes.crash = {ok:false, msg:failMsg};
-          setItem('crash', 'fail', failMsg);
+          demoRes.crash = {ok:false, msg:'未恢复'};
+          setItem('crash', 'fail', '未恢复');
         }
-        state.demoBusy = false;
-        await runSafe(false);
-        if(btn) busyBtn(btn, false, '崩溃隔离测试');
-        if(timeEl) timeEl.textContent = '最近检测 ' + new Date().toLocaleTimeString() + ' · 每 10 秒静默刷新';
+        summary(); stamp();
       }
-      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ runSafe(true); }); });
-      if(body.querySelector('[data-demo-crash]')) body.querySelectorAll('[data-demo-crash]').forEach(function(btn){ btn.addEventListener('click', function(){ runCrash(); }); });
-      runSafe(true);
-      state.demoTimer = setInterval(function(){
-        if(document.hidden) return;
+      async function runAll(){
+        if(state.demoBusy) return;
+        state.demoBusy = true;
+        var btn = body.querySelector('[data-demo-test]');
+        if(btn) busyBtn(btn, true, '测试中…');
+        await runSafe(true);
+        await runCrash();
+        apply('online', await checkOnline());
+        summary(); stamp();
+        state.demoBusy = false;
+        if(btn) busyBtn(btn, false, '运行测试');
+      }
+      async function autoRefresh(){
+        if(state.demoBusy || document.hidden) return;
         if(window.XZCore && window.XZCore.getActiveTab && window.XZCore.getActiveTab() !== 'plugins') return;
         if(!$('demoTestPanel')) return;
-        runSafe(false);
-      }, 10000);
+        state.demoBusy = true;
+        await runSafe(false);
+        state.demoBusy = false;
+      }
+      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ runAll(); }); });
+      renderRows();
+      state.demoBusy = true;
+      runSafe(true).then(function(){ state.demoBusy = false; });
+      state.demoTimer = setInterval(autoRefresh, 10000);
     }
     initDemoTest(body);
     var blSl = $('plgBlSlider'), blOut = $('plgBlOut');
