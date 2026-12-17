@@ -439,6 +439,8 @@ def _repo_http_get(rel_path, timeout=12):
             or any(ord(ch) < 32 for ch in rel)):
         raise ValueError("invalid repo path")
     url = PLUGIN_REPO_BASE + url_quote(rel, safe="/")
+    # 绕过 GitHub raw CDN 5 分钟缓存，保证插件索引/更新及时生效
+    url += ("&" if "?" in url else "?") + "ts=%d" % int(time.time())
     req = Request(url, headers={"User-Agent": "xiaozhi-console/1.0"})
     with urlopen(req, timeout=timeout) as resp:
         return resp.read()
