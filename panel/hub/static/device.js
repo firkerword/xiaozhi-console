@@ -548,7 +548,7 @@
         var before = 0;
         try{ var d0 = await dget('/api/plugins'); var arr0 = d0.plugins || []; for(var i=0;i<arr0.length;i++){ if(arr0[i].name === 'demo'){ before = arr0[i].restarts || 0; break; } } }catch(e){}
         var t0 = Date.now();
-        try{ await panelApi('/api/plugin/demo/crash'); }catch(e){}
+        try{ await Promise.race([panelApi('/api/plugin/demo/crash').catch(function(){}), sleep(2500)]); }catch(e){}
         var recovered = false, after = before;
         for(var k=0;k<24;k++){
           await sleep(500);
@@ -576,25 +576,31 @@
         state.demoBusy = true;
         var btn = body.querySelector('[data-demo-test]');
         if(btn) busyBtn(btn, true, '测试中…');
-        await runSafe(true);
-        await runCrash();
-        apply('online', await checkOnline());
-        summary(); stamp();
+        try{
+          await runSafe(true);
+          await runCrash();
+          apply('online', await checkOnline());
+          summary(); stamp();
+        }catch(e){
+          demoRes.crash = {ok:false, msg:'测试异常'};
+          setItem('crash', 'fail', '测试异常');
+          summary(); stamp();
+        }finally{
         state.demoBusy = false;
         if(btn) busyBtn(btn, false, '运行测试');
+        }
       }
       async function autoRefresh(){
         if(state.demoBusy || document.hidden) return;
         if(window.XZCore && window.XZCore.getActiveTab && window.XZCore.getActiveTab() !== 'plugins') return;
         if(!$('demoTestPanel')) return;
         state.demoBusy = true;
-        await runSafe(false);
-        state.demoBusy = false;
+        try{ await runSafe(false); }catch(e){}finally{ state.demoBusy = false; }
       }
-      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ runAll(); }); });
+      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ state.demoBusy = false; runAll(); }); });
       renderRows();
       state.demoBusy = true;
-      runSafe(true).then(function(){ state.demoBusy = false; });
+      runSafe(true).catch(function(){}).then(function(){ state.demoBusy = false; });
       state.demoTimer = setInterval(autoRefresh, 10000);
     }
     initDemoTest(body);
