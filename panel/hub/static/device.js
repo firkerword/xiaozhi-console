@@ -257,18 +257,25 @@
         var tags = ['v' + (p.version || '--'), typeLabel];
         if(p.files_count) tags.push(p.files_count + ' 个动画');
         if(p.stickers_count) tags.push(p.stickers_count + ' 张表情包');
+        if(p.sticker_packs_count) tags.push(p.sticker_packs_count + ' 组表情包');
         if(p.size) tags.push(fmtSize(p.size));
-        var stickers = (mf.stickers || []);
+        var packs = Array.isArray(mf.sticker_packs) ? mf.sticker_packs : [];
+        if(!packs.length && Array.isArray(mf.stickers) && mf.stickers.length){
+          packs = [{ id: 'stickers', name: '像素眼表情包', stickers: mf.stickers }];
+        }
         var stickerHtml = '';
-        if(stickers.length){
-          stickerHtml = '<details class="plugin-detail"><summary style="cursor:pointer;font-weight:700;color:var(--accent)">查看 ' + stickers.length + ' 张像素眼表情包预览</summary>' +
+        packs.forEach(function(pack){
+          var stickers = (pack && pack.stickers) || [];
+          if(!stickers.length) return;
+          var title = (pack.name || '表情包') + ' · ' + stickers.length + ' 张预览';
+          stickerHtml += '<details class="plugin-detail"><summary style="cursor:pointer;font-weight:700;color:var(--accent)">' + esc(title) + '</summary>' +
             '<div class="sticker-grid">' + stickers.map(function(s){
               var name = String(s.path || '').split('/').pop();
               var label = name.replace(/\.[^.]+$/, '');
               var rel = p.id + '/' + s.path;
               return '<div class="sticker"><img loading="lazy" alt="' + esc(label) + '" src="' + BASE + 'panel/api/plugins/repo/asset?path=' + encodeURIComponent(rel) + '"><span>' + esc(label) + '</span></div>';
             }).join('') + '</div></details>';
-        }
+        });
         return '<div class="plugin-card' + (isInstalled ? ' installed-yes' : '') + '">' +
           '<h3>' + esc(p.name || p.id) + ' ' + (isInstalled ? pill('已安装','ok') : pill('未安装','muted')) + '</h3>' +
           '<div class="plugin-tags">' + tags.map(function(t){ return '<span class="pill muted">' + esc(t) + '</span>'; }).join('') + '</div>' +
@@ -294,7 +301,7 @@
         '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint">' +
           esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
         '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
-        '<div class="dev-banner info">表情包风格包与 xwplug 插件统一在这里安装/更新；安装后可直接应用凯伦像素眼风格，18 张表情包也可在下方展开预览。</div>' +
+        '<div class="dev-banner info">表情包风格包与 xwplug 插件统一在这里安装/更新；安装后可直接应用凯伦像素眼风格，36 张表情包（凯伦像素眼 + 经典 emo，共 2 组）可在下方展开预览。</div>' +
         repoHtml +
       '</div>';
 
