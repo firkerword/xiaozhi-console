@@ -23,7 +23,7 @@
     procs: { cn: '进程管理', desc: '设备进程清单查看与启停控制' },
     usb: { cn: 'USB 模式', desc: 'USB 存储模式查询与重选' },
     wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
-    eyes: { cn: '像素眼表情包', desc: '凯伦像素眼 + 经典 emo 表情包融合管理，支持在原厂/凯伦/emo 之间切换' }
+    eyes: { cn: '凯伦像素眼表情包', desc: '参考 esp32-sh1106-oled-emojis-web 的像素眼表情包，支持在原厂动画/凯伦像素眼之间切换' }
   };
 
   function panelApi(path, opts){
@@ -265,8 +265,7 @@
         var styleList = Array.isArray(eyes.styles) ? eyes.styles : [];
         var packs = [
           { id: '', name: '原厂动画', desc: '系统默认表情' },
-          { id: 'karen', name: '凯伦像素眼', desc: '9×10 像素眼' },
-          { id: 'emo', name: '经典 emo', desc: '经典像素表情' }
+          { id: 'karen', name: '凯伦像素眼', desc: '18 种情绪像素眼' }
         ];
         var packHtml = packs.map(function(pk){
           var has = pk.id === '' || styleList.indexOf(pk.id) >= 0;
@@ -278,9 +277,9 @@
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '</div>' +
             '<div class="hint" style="margin-bottom:6px">' + esc(pk.desc) + '</div>' + btn + '</div>';
         }).join('');
-        extra = '<div class="plugin-detail">当前风格：<b>' + esc(curStyle === 'karen' ? '凯伦像素眼' : (curStyle === 'emo' ? '经典 emo 表情包' : '原厂动画')) + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
+        extra = '<div class="plugin-detail">当前风格：<b>' + esc(curStyle === 'karen' ? '凯伦像素眼' : '原厂动画') + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
           (eyes.merged ? ' · 目录合并生效' : '') + '</div>' +
-          '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0">' + packHtml + '</div>';
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0">' + packHtml + '</div>';
       }
       if(p.name === 'lights'){
         var blRaw = Number(bl.brightness != null ? bl.brightness : 400);
@@ -399,7 +398,7 @@
         '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint">' +
           esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
         '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
-        '<div class="dev-banner info">插件统一在这里安装/更新；融合表情包（凯伦像素眼 + 经典 emo）未安装时只显示一个卡片，安装后在已安装卡片内提供「原厂动画 / 凯伦像素眼 / 经典 emo」三个表情包随时切换。</div>' +
+        '<div class="dev-banner info">插件统一在这里安装/更新；表情包为参考 esp32-sh1106-oled-emojis-web 的凯伦像素眼风格包，未安装时只显示一个卡片，安装后在已安装卡片内切换「原厂动画 / 凯伦像素眼」。</div>' +
         repoHtml +
       '</div>';
 
@@ -432,7 +431,7 @@
         busyBtn(btn, true, '切换中…');
         var r = await panelApi('/api/plugin/eyes/apply', jsonOpts('POST', {style:style}));
         busyBtn(btn, false, '切换');
-        if(r.ok && !r.data.error && r.data.ok !== false){ toast('已切换表情包：' + (style === 'emo' ? '经典 emo' : '凯伦像素眼')); renderActive(); }
+        if(r.ok && !r.data.error && r.data.ok !== false){ toast('已切换表情包：凯伦像素眼'); renderActive(); }
         else toast('切换失败：' + ((r.data && r.data.error) || '未知错误'));
       });
     });

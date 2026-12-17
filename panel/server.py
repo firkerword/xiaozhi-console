@@ -420,37 +420,6 @@ def _api_demo_crash(handler, xwebd, body, query):
     return xwebd._request("GET", "/api/plugin/demo/crash")
 
 
-@_api_route("POST", "/api/stickers/apply")
-@_requires_xwebd
-def _api_stickers_apply(handler, xwebd, body, query):
-    pack = str((body or {}).get("pack") or "emo").strip()
-    if pack != "emo":
-        return {"ok": False, "error": "unknown sticker pack"}, 400
-    up = _xwebd_upload_plugin_file(xwebd, "stickers/emo/active.conf", b"1", timeout=15)
-    if not up or up.get("error"):
-        return {"ok": False, "error": "应用表情包失败: %s" % (up or {}).get("error", "unknown")}, 502
-    return {"ok": True, "pack": "emo", "applied": True}
-
-
-@_api_route("POST", "/api/stickers/remove")
-@_requires_xwebd
-def _api_stickers_remove(handler, xwebd, body, query):
-    pack = str((body or {}).get("pack") or "emo").strip()
-    if pack != "emo":
-        return {"ok": False, "error": "unknown sticker pack"}, 400
-    listing = xwebd._request("GET", "/api/files?path=/var/upgrade/stickers/emo")
-    files = listing.get("files", []) if isinstance(listing, dict) else []
-    removed = 0
-    for f in files:
-        name = f.get("name") if isinstance(f, dict) else None
-        if not name:
-            continue
-        r = xwebd._request("DELETE", "/api/files/download?path=" + url_quote("/var/upgrade/stickers/emo/" + name, safe=""))
-        if isinstance(r, dict) and not r.get("error"):
-            removed += 1
-    return {"ok": True, "pack": "emo", "removed": removed}
-
-
 @_api_route("GET", "/api/plugin/wakecfg/config")
 @_requires_xwebd
 def _api_wakecfg_config_get(handler, xwebd, body, query):
