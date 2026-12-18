@@ -187,7 +187,7 @@
   function syncCfgSwitchLabels(){
     var e = $('cfgEnabled'), s = $('cfgSleepMode'), p = $('cfgPowerSave');
     if(e && $('cfgEnabledTxt')) $('cfgEnabledTxt').textContent = e.checked ? '开启' : '关闭';
-    if(s && $('cfgSleepModeTxt')) $('cfgSleepModeTxt').textContent = s.checked ? '开启' : '关闭';
+    if(s && $('cfgSleepModeTxt')) $('cfgSleepModeTxt').textContent = s.checked ? '启用休眠模式' : '关闭休眠模式';
     if(p && $('cfgPowerSaveTxt')) $('cfgPowerSaveTxt').textContent = p.checked ? '开启' : '关闭';
   }
 
