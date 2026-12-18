@@ -881,8 +881,6 @@
           '<label class="cfg-field">每日上限（分钟）<input id="devUlMinutes" type="number" min="1" max="1440" value="' + esc(ul.minutes || 60) + '"></label>' +
           '<label class="cfg-field">允许延迟工具<span class="cfg-switch-line"><span>允许延迟工具</span><input id="devUlDelay" class="dev-switch" type="checkbox"' + (ul.delay_tool ? ' checked' : '') + '></span></label>' +
           '<label class="cfg-field">定时时段生效<span class="cfg-switch-line"><span>仅在时段内限制</span><input id="devUlSched" class="dev-switch" type="checkbox"' + (sched.enable ? ' checked' : '') + '></span></label>' +
-        '</div>' +
-        '<div class="dev-form-grid" style="margin-top:12px">' +
           '<div class="cfg-field">生效星期<div style="padding-top:4px">' + dayHtml + '</div></div>' +
           '<label class="cfg-field">生效时间段（逗号分隔，如 1600-2000,2100-2200）<input id="devUlSpans" type="text" value="' + esc(sched.spans || '') + '" placeholder="1600-2000,2100-2200"></label>' +
         '</div>' +
