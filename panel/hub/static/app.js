@@ -165,7 +165,7 @@
       setVal('cfgClock', src.clock_sec == null ? 30 : src.clock_sec);
       setVal('cfgVoiceEnd', src.voice_end_sec == null ? 20 : src.voice_end_sec);
       var ce = $('cfgEnabled'); if(ce) ce.checked = Number(src.enabled == null ? 1 : src.enabled) !== 0;
-      var csm = $('cfgSleepMode'); if(csm) csm.checked = Number(src.sleep_mode == null ? 1 : src.sleep_mode) !== 0;
+      var csm = $('cfgSleepMode'); if(csm) csm.checked = Number(src.sleep_mode == null ? 0 : src.sleep_mode) !== 0;
       setVal('cfgSleepSec', src.low_power_sec == null ? 60 : src.low_power_sec);
       var cp = $('cfgPowerSave'); if(cp) cp.checked = Number(src.power_save == null ? 1 : src.power_save) !== 0;
       syncCfgSwitchLabels();
@@ -189,6 +189,25 @@
     if(e && $('cfgEnabledTxt')) $('cfgEnabledTxt').textContent = e.checked ? '开启' : '关闭';
     if(s && $('cfgSleepModeTxt')) $('cfgSleepModeTxt').textContent = s.checked ? '启用休眠模式' : '关闭休眠模式';
     if(p && $('cfgPowerSaveTxt')) $('cfgPowerSaveTxt').textContent = p.checked ? '开启' : '关闭';
+  }
+  async function applySleepMode(){
+    var cb = $('cfgSleepMode');
+    if(!cb) return;
+    var val = cb.checked ? 1 : 0;
+    try{
+      var r = await api('api/config', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({sleep_mode: val})
+      });
+      if(!r.ok || r.data.ok === false) throw new Error(r.data.error || '保存失败');
+      if(hub && hub.device) hub.device.sleep_mode = val;
+      toast(val ? '已启用休眠模式' : '已关闭休眠模式（不再自动进入休眠）');
+      fetchHub();
+    }catch(e){
+      cb.checked = !cb.checked;
+      syncCfgSwitchLabels();
+      toast('切换休眠模式失败：' + e.message);
+    }
   }
 
   /* ---------- 时钟风格 ---------- */
@@ -262,12 +281,19 @@
       var el = $(id);
       if(!el) return;
       function markDirty(){
+        if(id === 'cfgSleepMode'){
+          syncCfgSwitchLabels();
+          return;
+        }
         cfgDirty = true;
         $('cfgHint').textContent = '有未保存的修改';
-        if(id === 'cfgEnabled' || id === 'cfgSleepMode' || id === 'cfgPowerSave') syncCfgSwitchLabels();
+        if(id === 'cfgEnabled' || id === 'cfgPowerSave') syncCfgSwitchLabels();
       }
       el.addEventListener('input', markDirty);
-      el.addEventListener('change', markDirty);
+      el.addEventListener('change', function(){
+        markDirty();
+        if(id === 'cfgSleepMode') applySleepMode();
+      });
     });
 
   (function initPowerBrightSlider(){
