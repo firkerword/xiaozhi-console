@@ -1,5 +1,5 @@
 name: "小智控制台（时钟 · 微聊 · 设备管理）"
-version: "1.0.54"
+version: "1.0.55"
 slug: "xiaozhi_console"
 description: "统一控制台：概览/时钟/微聊/插件表情包/助手/文件/日志/进程/系统，全部一级分类不再套娃"
 url: "https://github.com/firkerword/xiaozhi-console"
@@ -20,7 +20,7 @@ homeassistant_api: true
 ports:
   8095/tcp: 8095
 ports_description:
-  8095/tcp: "MCP 服务端口（给小智/语音助手调用）"
+  8095/tcp: "MCP 服务端口（给小智/语音助手调用）；同时提供多智伴局域网微聊同步 /api/lanchat/*"
 options:
   xclock_url: "http://192.168.1.143:8090"
   device_host: "192.168.1.143"

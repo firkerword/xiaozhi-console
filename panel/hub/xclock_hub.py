@@ -24,6 +24,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
+import lanchat
+
 
 def _load_addon_options():
     """Home Assistant Supervisor 会把 add-on 配置写到 /data/options.json"""
@@ -1447,6 +1449,14 @@ class MCPHandler(BaseHTTPRequestHandler):
         except Exception:
             length = 0
         raw = self.rfile.read(length) if length > 0 else b""
+        if path.startswith("/api/lanchat/"):
+            try:
+                if lanchat.handle_post(self, parsed, raw):
+                    return
+                self._json(404, {"ok": False, "error": "lanchat api not found"})
+            except Exception as e:
+                self._json(500, {"ok": False, "error": str(e)})
+            return
         try:
             msg = json.loads(raw.decode("utf-8")) if raw else {}
         except Exception:
@@ -1520,6 +1530,14 @@ class MCPHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        if path.startswith("/api/lanchat/"):
+            try:
+                if lanchat.handle_get(self, parsed):
+                    return
+                self._json(404, {"ok": False, "error": "lanchat api not found"})
+            except Exception as e:
+                self._json(500, {"ok": False, "error": str(e)})
+            return
         if path == "/health":
             self._json(200, {"ok": True, "service": "xclock-mcp", "ha_bridge": bool(HA_API_BASE and HA_AUTH)})
             return
