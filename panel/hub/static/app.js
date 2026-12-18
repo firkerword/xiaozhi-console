@@ -389,10 +389,48 @@
   function wxVoiceUrl(name){
     return BASE + 'api/wechat/voice/' + encodeURIComponent(name);
   }
+  var WX_NICK_KEY = 'xiaozhi_wx_nick';
+  var wxNick = '';
+  function wxSanitizeNick(s){
+    s = String(s == null ? '' : s).trim();
+    s = s.replace(/[^0-9A-Za-z_\-\u0080-\uFFFF]/g, '_').slice(0, 12);
+    return s;
+  }
+  function wxUpdateNick(){
+    var el = $('wxNick');
+    if(el) el.textContent = '昵称：' + (wxNick || '--');
+  }
+  function wxEnsureNick(force){
+    if(wxNick && !force){ wxUpdateNick(); return; }
+    var v = prompt('请输入你的昵称（显示给局域网其他设备，最多 12 个字符）', wxNick || '');
+    if(v === null){
+      if(!wxNick) wxNick = '访客';
+      wxUpdateNick();
+      return;
+    }
+    var n = wxSanitizeNick(v);
+    if(!n){
+      alert('昵称不能为空，将使用“访客”');
+      if(!wxNick) wxNick = '访客';
+    }else{
+      wxNick = n;
+    }
+    try{ localStorage.setItem(WX_NICK_KEY, wxNick); }catch(e){}
+    wxUpdateNick();
+  }
+  try{ wxNick = wxSanitizeNick(localStorage.getItem(WX_NICK_KEY) || ''); }catch(e){ wxNick = ''; }
+  wxEnsureNick(false);
+  function wxSender(it){
+    if(it.dir === 'out') return '设备';
+    var acc = String(it.account || '');
+    if(!acc || acc === 'family') return '家人';
+    if(acc === 'me') return '设备';
+    return acc;
+  }
   function renderWechat(items){
     var list = $('wxList');
     if(!items.length){
-      list.innerHTML = '<div class="chat-empty"><strong>暂无微聊消息</strong>在下方输入文字，或发送 AMR 语音，消息会同步到设备原版「微聊」界面。</div>';
+      list.innerHTML = '<div class="chat-empty"><strong>暂无微聊消息</strong>在下方输入文字，或发送 AMR 语音，多台局域网设备会共享并显示发送者昵称。</div>';
       return;
     }
     list.innerHTML = '';
@@ -401,14 +439,16 @@
                 (it.type === 'voice' ? 'voice' :
                 (it.type === 'photo' ? 'photo' : 'video'));
       var out = it.dir === 'out';
+      var isOwn = it.dir === 'in' && wxNick && String(it.account || '') === wxNick;
       var d = document.createElement('div');
-      d.className = 'msg ' + (out ? 'out' : 'in') + (it.failed ? ' failed' : '');
+      d.className = 'msg ' + (out ? 'out' : 'in') + (isOwn ? ' mine' : '') + (it.failed ? ' failed' : '');
 
       var metaExtra = (it.failed ? ' · 未发送' : '');
-      var who = it.dir === 'in' ? '家人' : '我';
+      var who = wxSender(it);
+      var canDel = isOwn;
       if(it.type === 'text'){
         d.appendChild(document.createTextNode(it.text || ''));
-        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name);
+        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name, canDel);
       }else if(it.type === 'voice'){
         var row = document.createElement('div');
         row.className = 'voice-row';
@@ -417,33 +457,33 @@
         au.src = wxVoiceUrl(it.name);
         row.appendChild(au);
         d.appendChild(row);
-        appendMeta(d, who + ' · ' + fmtTs(it.ts) + ' · ' + Math.round((it.size || 0) / 1024) + 'KB' + metaExtra, dir, it.name);
+        appendMeta(d, who + ' · ' + fmtTs(it.ts) + ' · ' + Math.round((it.size || 0) / 1024) + 'KB' + metaExtra, dir, it.name, canDel);
       }else if(it.type === 'photo'){
         var img = document.createElement('img');
         img.className = 'media'; img.loading = 'lazy';
         img.src = wxFileUrl('photo', it.name); img.alt = '图片消息';
         d.appendChild(img);
-        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name);
+        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name, canDel);
       }else if(it.type === 'video'){
         var vid = document.createElement('video');
         vid.className = 'media'; vid.controls = true; vid.preload = 'none';
         vid.src = wxFileUrl('video', it.name);
         d.appendChild(vid);
-        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name);
+        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name, canDel);
       }else{
         d.appendChild(document.createTextNode('[' + (it.type || '消息') + '] ' + (it.name || '')));
-        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name);
+        appendMeta(d, who + ' · ' + fmtTs(it.ts) + metaExtra, dir, it.name, canDel);
       }
       list.appendChild(d);
     });
   }
-  function appendMeta(d, text, dir, name){
+  function appendMeta(d, text, dir, name, canDel){
     var el = document.createElement('div');
     el.className = 'meta';
     var span = document.createElement('span');
     span.textContent = text;
     el.appendChild(span);
-    if(name){
+    if(name && canDel){
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'del';
@@ -457,9 +497,9 @@
     d.appendChild(el);
   }
   async function deleteWechatMessage(dir, name){
-    if(!confirm('确定删除这条微聊消息？')) return;
+    if(!confirm('确定删除这条微聊消息？只能删除自己发送的消息。')) return;
     try{
-      var r = await api('api/wechat/delete?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent(name), {method:'POST'});
+      var r = await api('api/wechat/delete?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent(name) + '&account=' + encodeURIComponent(wxNick), {method:'POST'});
       if(!r.ok || r.data.ok === false) throw new Error(r.data.error || ('HTTP ' + r.status));
       wxLastSig = '';
       await wxRefresh(true);
@@ -483,7 +523,7 @@
       wxErrorShown = false;
       setWxStatus(true, '已连接', 'ok');
       var sig = JSON.stringify(items.map(function(x){
-        return [x.type, x.dir, x.name, x.size || 0, x.text || '', x.failed || 0];
+        return [x.type, x.dir, x.name, x.size || 0, x.text || '', x.failed || 0, x.account || ''];
       }));
       if(!force && sig === wxLastSig) return;
       wxLastSig = sig;
@@ -503,12 +543,13 @@
 
   async function wxSendText(){
     if(wxBusy) return;
+    wxEnsureNick(false);
     var input = $('wxText');
     var t = (input.value || '').trim();
     if(!t){ input.focus(); return; }
     wxBusy = true; $('btnWxSend').disabled = true; input.disabled = true;
     try{
-      var r = await api('api/wechat/send_text', {
+      var r = await api('api/wechat/send_text?account=' + encodeURIComponent(wxNick), {
         method:'POST', headers:{'Content-Type':'text/plain; charset=utf-8'}, body:t
       });
       if(!r.ok || r.data.ok === false) throw new Error(r.data.error || ('HTTP ' + r.status));
@@ -526,12 +567,13 @@
 
   async function wxSendVoice(){
     if(wxBusy) return;
+    wxEnsureNick(false);
     var f = $('wxVoice').files[0];
     if(!f){ toast('请先选择 AMR 语音文件'); return; }
     wxBusy = true; $('btnWxSendVoice').disabled = true;
     try{
       var buf = await f.arrayBuffer();
-      var r = await api('api/wechat/send_voice', {
+      var r = await api('api/wechat/send_voice?account=' + encodeURIComponent(wxNick), {
         method:'POST', headers:{'Content-Type':'audio/amr'}, body:buf
       });
       if(!r.ok || r.data.ok === false) throw new Error(r.data.error || ('HTTP ' + r.status));
@@ -547,8 +589,10 @@
 
   async function wxClearAll(){
     if(!confirm('确定清空全部微聊历史消息？此操作不可恢复（包括旧的未发送语音）。')) return;
+    var pwd = prompt('请输入管理员口令（默认 1234，可在设备 /var/upgrade/wxbridge/admin_pass 修改）');
+    if(pwd === null) return;
     try{
-      var r = await api('api/wechat/clear', {method:'POST'});
+      var r = await api('api/wechat/clear?admin=' + encodeURIComponent(pwd), {method:'POST'});
       if(!r.ok || r.data.ok === false) throw new Error(r.data.error || ('HTTP ' + r.status));
       wxLastSig = '';
       await wxRefresh(true);
@@ -564,6 +608,7 @@
   $('btnWxSend').addEventListener('click', wxSendText);
   $('btnWxSendVoice').addEventListener('click', wxSendVoice);
   $('btnWxClear').addEventListener('click', wxClearAll);
+  if($('btnWxNick')) $('btnWxNick').addEventListener('click', function(){ wxEnsureNick(true); });
 
   /* ---------- 扫描 / 刷新 / 顶栏按钮 ---------- */
   async function fetchHub(){
