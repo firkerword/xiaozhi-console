@@ -14,6 +14,8 @@ import json
 import os
 import queue
 import socket
+import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -172,6 +174,32 @@ def wx_proxy(method, path, data=None, ctype=None, timeout=8.0):
     except Exception as e:
         return (502, "application/json; charset=utf-8",
                 json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False).encode("utf-8"))
+
+
+def amr_to_wav(data):
+    """Decode AMR-NB bytes to PCM WAV (browser-playable) via ffmpeg."""
+    if not data:
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            inp = os.path.join(td, "in.amr")
+            outp = os.path.join(td, "out.wav")
+            with open(inp, "wb") as f:
+                f.write(data)
+            r = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "amr", "-i", inp,
+                 "-ar", "16000", "-ac", "1", outp],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+            if r.returncode != 0:
+                return None
+            with open(outp, "rb") as f:
+                out = f.read()
+    except Exception:
+        return None
+    if len(out) < 44 or not out.startswith(b"RIFF") or out[8:12] != b"WAVE":
+        return None
+    return out
 
 
 def ha_api_get(path, timeout=5.0):
@@ -871,6 +899,22 @@ class HubHandler(BaseHTTPRequestHandler):
             target = "/api/status"
         elif method == "GET" and path == "/api/wechat/messages":
             target = "/api/messages"
+        elif method == "GET" and path.startswith("/api/wechat/voice/"):
+            rel = path[len("/api/wechat/voice/"):]
+            name = unquote(rel)
+            if not name or "/" in name or "\\" in name or ".." in name:
+                self._json(400, {"ok": False, "error": "bad voice name"})
+                return
+            status, rtype, data = wx_proxy("GET", "/files/voice/" + rel)
+            if status != 200:
+                self._send(status, rtype, data)
+                return
+            wav = amr_to_wav(data)
+            if not wav:
+                self._json(502, {"ok": False, "error": "AMR convert failed (ffmpeg missing?)"})
+                return
+            self._send(200, "audio/wav", wav, {"Content-Disposition": "inline"})
+            return
         elif method == "GET" and path.startswith("/api/wechat/files/"):
             target = "/files/" + path[len("/api/wechat/files/"):]
         elif method == "POST" and path in (

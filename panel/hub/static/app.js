@@ -358,6 +358,9 @@
   function wxFileUrl(dir, name){
     return BASE + 'api/wechat/files/' + encodeURIComponent(dir) + '/' + encodeURIComponent(name);
   }
+  function wxVoiceUrl(name){
+    return BASE + 'api/wechat/voice/' + encodeURIComponent(name);
+  }
   function renderWechat(items){
     var list = $('wxList');
     if(!items.length){
@@ -383,7 +386,7 @@
         row.className = 'voice-row';
         var au = document.createElement('audio');
         au.controls = true; au.preload = 'none';
-        au.src = wxFileUrl('voice', it.name);
+        au.src = wxVoiceUrl(it.name);
         row.appendChild(au);
         d.appendChild(row);
         appendMeta(d, who + ' · ' + fmtTs(it.ts) + ' · ' + Math.round((it.size || 0) / 1024) + 'KB' + metaExtra, dir, it.name);
