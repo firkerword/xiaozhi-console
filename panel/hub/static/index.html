@@ -165,6 +165,9 @@
               <label class="cfg-field">休眠模式（息屏后省电，仅点屏/唤醒键恢复）
                 <span class="cfg-switch-line"><span id="cfgSleepModeTxt">开启</span><input id="cfgSleepMode" class="dev-switch" type="checkbox" checked></span>
               </label>
+              <label class="cfg-field">休眠等待（秒）
+                <input id="cfgSleepSec" type="number" min="5" max="3600" step="1" value="60">
+              </label>
             </div>
           </div>
           <div class="cfg-group">
@@ -278,6 +281,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=27"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
