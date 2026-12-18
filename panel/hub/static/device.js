@@ -825,15 +825,16 @@
     var mcpSet = !!(cfg.mcp_endpoint && String(cfg.mcp_endpoint).trim());
     var body = $('devBody-assistant');
     body.innerHTML =
-      '<div class="dev-two">' +
         '<div class="card dev-card">' +
           '<div class="card-head"><h2>语音助手状态</h2>' + (st.running ? pill('运行中','ok') : pill('未运行','warn')) + '</div>' +
-          '<div class="dev-line"><span>版本</span><b>' + esc(st.version || '--') + '</b></div>' +
-          '<div class="dev-line"><span>状态</span><b>' + esc(st.state || '--') + '</b></div>' +
-          '<div class="dev-line"><span>PID</span><b>' + esc(st.pid || '--') + '</b></div>' +
-          '<div class="dev-line"><span>官方会话服务</span><b>' + esc(cfg.ws_url || st.ws_url || '--') + '</b></div>' +
-          '<div class="dev-line"><span>激活状态</span><b>' + (st.activated ? '已激活' : '待激活') + '</b></div>' +
-          '<div class="dev-line"><span>激活码</span><b id="devAsstActCode">' + esc(st.activation_code || (st.activated ? '已激活' : '未获取')) + '</b></div>' +
+          '<div class="dev-grid">' +
+            '<div class="dev-stat"><div class="k">版本</div><div class="v">' + esc(st.version || '--') + '</div></div>' +
+            '<div class="dev-stat"><div class="k">状态</div><div class="v">' + esc(st.state || '--') + '</div></div>' +
+            '<div class="dev-stat"><div class="k">PID</div><div class="v">' + esc(st.pid || '--') + '</div></div>' +
+            '<div class="dev-stat"><div class="k">激活状态</div><div class="v">' + (st.activated ? '已激活' : '待激活') + '</div></div>' +
+            '<div class="dev-stat"><div class="k">激活码</div><div class="v" id="devAsstActCode">' + esc(st.activation_code || (st.activated ? '已激活' : '未获取')) + '</div></div>' +
+            '<div class="dev-stat"><div class="k">官方会话服务</div><div class="v">' + esc(cfg.ws_url || st.ws_url || '--') + '</div></div>' +
+          '</div>' +
           (!st.activated ? '<div class="dev-banner info" style="margin-top:10px">首次配置连接：请在小智平台绑定设备，激活码 <b>' + esc(st.activation_code || '未获取') + '</b></div>' : '') +
           '<div class="inline-actions" style="margin-top:12px">' +
             '<button class="btn sm" id="devAsstWake" type="button">唤醒助手</button>' +
@@ -873,7 +874,6 @@
           '</div>' +
           '<div class="inline-actions" style="margin-top:12px"><button class="btn primary sm" id="devAsstSave" type="button">保存助手设置</button></div>' +
         '</div>' +
-      '</div>' +
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>每日使用时长限制</h2><span class="hint">' + esc(limitStat) + '</span></div>' +
         '<div class="dev-form-grid">' +
@@ -882,8 +882,10 @@
           '<label class="cfg-field">允许延迟工具<span class="cfg-switch-line"><span>允许延迟工具</span><input id="devUlDelay" class="dev-switch" type="checkbox"' + (ul.delay_tool ? ' checked' : '') + '></span></label>' +
           '<label class="cfg-field">定时时段生效<span class="cfg-switch-line"><span>仅在时段内限制</span><input id="devUlSched" class="dev-switch" type="checkbox"' + (sched.enable ? ' checked' : '') + '></span></label>' +
         '</div>' +
-        '<div class="cfg-field" style="margin-top:12px">生效星期<div style="padding-top:4px">' + dayHtml + '</div></div>' +
-        '<label class="cfg-field" style="margin-top:12px">生效时间段（逗号分隔，如 1600-2000,2100-2200）<input id="devUlSpans" type="text" value="' + esc(sched.spans || '') + '" placeholder="1600-2000,2100-2200"></label>' +
+        '<div class="dev-form-grid" style="margin-top:12px">' +
+          '<div class="cfg-field">生效星期<div style="padding-top:4px">' + dayHtml + '</div></div>' +
+          '<label class="cfg-field">生效时间段（逗号分隔，如 1600-2000,2100-2200）<input id="devUlSpans" type="text" value="' + esc(sched.spans || '') + '" placeholder="1600-2000,2100-2200"></label>' +
+        '</div>' +
         '<div class="inline-actions" style="margin-top:12px"><button class="btn sm primary" id="devUlSave" type="button">保存时长限制</button></div>' +
       '</div>' +
       '<div class="card dev-card">' +
