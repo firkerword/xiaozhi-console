@@ -46,3 +46,4 @@ Home Assistant 加载项，在侧边栏提供统一的「小智控制台」，�
 - 需要设备运行 `xwebd`（`:8080`）和 `xclock`（`:8090`），并与 Home Assistant 在同一局域网。
 - 设备接口为 HTTP 明文，建议仅在可信内网使用。
 - 升级加载项后重启加载项并强刷浏览器即可看到最新界面。
+- 设备端组件（`sair` / `xclock` / `xwebd` / 插件）的升级、回滚与发布清单见主仓库：[`docs/UPGRADE.md`](https://github.com/firkerword/xiaozhi-zhiban/blob/main/docs/UPGRADE.md)。
