@@ -287,6 +287,7 @@
     var batt = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
     var bcfg = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
     var repoSettings = (rs[7].data && !rs[7].data.error) ? rs[7].data : {mode:'direct', custom:'', presets:[]};
+    state.repoProxy = { mode: repoSettings.mode || 'direct', custom: repoSettings.custom || '', presets: repoSettings.presets || [] };
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
@@ -450,22 +451,21 @@
     var customRowStyle = repoProxyMode === 'custom' ? '' : ' style="display:none"';
     body.innerHTML =
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>已安装插件</h2><div class="inline-actions"><span class="hint">xwebd 插件网关</span><button class="btn sm ghost" id="devPlgRefresh" type="button">刷新</button></div></div>' +
+        '<div class="card-head"><h2>已安装插件</h2><div class="inline-actions"><span class="hint">xwebd 插件网关 · 灯控与扩展设置</span><button class="btn sm ghost" id="devPlgRefresh" type="button">刷新</button></div></div>' +
         '<div id="devEyesStatus"></div>' +
         installedHtml +
       '</div>' +
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>插件下载设置</h2><div class="inline-actions"><span class="hint">GitHub 仓库下载代理</span></div></div>' +
-        '<div class="cfg-grid">' +
-          '<label class="cfg-field">GitHub 代理<select id="plgGhProxyMode">' + repoProxyOpts + '</select></label>' +
-          '<label class="cfg-field" id="plgGhProxyCustomRow"' + customRowStyle + '><span>自定义代理地址</span><input id="plgGhProxyCustom" type="text" value="' + esc(repoSettings.custom || '') + '" placeholder="https://代理前缀/ 或 https://代理/{url}"></label>' +
+        '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions">' +
+          '<span class="hint" id="devRepoMeta">' + esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') + '</span>' +
+          '<select id="plgGhProxyMode" class="log-select" title="GitHub 下载线路（系统更新共用）">' + repoProxyOpts + '</select>' +
+          '<button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button>' +
+        '</div></div>' +
+        '<div class="inline-actions plugin-proxy-custom" id="plgGhProxyCustomRow"' + customRowStyle + '>' +
+          '<input id="plgGhProxyCustom" class="log-select" type="text" value="' + esc(repoSettings.custom || '') + '" placeholder="https://代理前缀/ 或 https://代理/{url}" style="flex:1;min-width:180px">' +
+          '<button class="btn sm primary" id="plgGhProxySave" type="button">保存自定义代理</button>' +
+          '<span class="hint">支持前缀或 {url} 占位符</span>' +
         '</div>' +
-        '<div class="inline-actions" style="margin-top:10px"><button class="btn sm primary" id="plgGhProxySave" type="button">保存代理设置</button><span class="hint">只影响插件仓库下载；支持前缀或 {url} 占位符</span></div>' +
-      '</div>' +
-      '<div class="card dev-card">' +
-        '<div class="card-head"><h2>插件仓库 · 可安装</h2><div class="inline-actions"><span class="hint" id="devRepoMeta">' +
-          esc(repo && repo.repo ? repo.repo : 'firkerword/xiaozhi-zhiban') + (repo && repo.updated ? ' · ' + repo.updated : '') +
-        '</span><button class="btn sm ghost" id="devRepoRefresh" type="button">刷新插件源</button></div></div>' +
         '<div id="devRepoBox">' + repoHtml + '</div>' +
       '</div>';
 
@@ -803,23 +803,30 @@
     });
     var proxyModeSel = $('plgGhProxyMode'), proxyCustomRow = $('plgGhProxyCustomRow');
     function syncProxyCustomRow(){ if(proxyModeSel && proxyCustomRow) proxyCustomRow.style.display = proxyModeSel.value === 'custom' ? '' : 'none'; }
-    if(proxyModeSel) proxyModeSel.addEventListener('change', syncProxyCustomRow);
+    async function savePluginProxySettings(mode, custom, btn){
+      if(btn) busyBtn(btn, true, '保存中…');
+      try{
+        var r = await panelApi('/api/plugins/repo/settings', jsonOpts('POST', { mode: mode, custom: custom || '' }));
+        if(!r.ok || !r.data || r.data.error || r.data.ok === false) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+        toast('GitHub 代理设置已保存：' + (r.data.proxy_prefix || '直连 GitHub'));
+        state.repoCache = null;
+        state.updateCheck = null;
+        state.repoProxy = { mode: r.data.mode || mode, custom: r.data.custom || custom || '', presets: r.data.presets || repoSettings.presets || [] };
+        loadRepo(true);
+      }catch(e){
+        toast('保存失败：' + (e.message || '未知错误'));
+      }finally{ if(btn) busyBtn(btn, false, '保存自定义代理'); }
+    }
+    if(proxyModeSel) proxyModeSel.addEventListener('change', function(){
+      syncProxyCustomRow();
+      if(proxyModeSel.value !== 'custom'){
+        savePluginProxySettings(proxyModeSel.value, (state.repoProxy && state.repoProxy.custom) || '', null);
+      }
+    });
     syncProxyCustomRow();
     bind('plgGhProxySave', async function(){
-      var b = $('plgGhProxySave'); busyBtn(b, true, '保存中…');
       var customEl = $('plgGhProxyCustom');
-      var r = await panelApi('/api/plugins/repo/settings', jsonOpts('POST', {
-        mode: proxyModeSel ? proxyModeSel.value : 'direct',
-        custom: customEl ? customEl.value.trim() : ''
-      }));
-      busyBtn(b, false, '保存代理设置');
-      if(r.ok && r.data && r.data.ok !== false && !r.data.error){
-        toast('GitHub 代理设置已保存');
-        state.repoCache = null;
-        loadRepo(true);
-      }else{
-        toast('保存失败：' + ((r.data && r.data.error) || ('HTTP ' + r.status)));
-      }
+      savePluginProxySettings(proxyModeSel ? proxyModeSel.value : 'custom', customEl ? customEl.value.trim() : '', this);
     });
     bindRepoInstall($('devRepoBox'));
     loadRepo(forceRepo);
@@ -886,7 +893,7 @@
             '<div class="dev-stat"><div class="k">官方会话服务</div><div class="v">' + esc(cfg.ws_url || st.ws_url || '--') + '</div></div>' +
           '</div>' +
           (!st.activated ? '<div class="dev-banner info" style="margin-top:10px">首次配置连接：请在小智平台绑定设备，激活码 <b>' + esc(st.activation_code || '未获取') + '</b></div>' : '') +
-          '<div class="inline-actions" style="margin-top:12px">' +
+          '<div class="inline-actions assistant-actions" style="margin-top:12px">' +
             '<button class="btn sm" id="devAsstWake" type="button">唤醒助手</button>' +
             '<button class="btn sm" id="devAsstAbort" type="button">中止对话</button>' +
             '<button class="btn sm" id="devAsstCopyAct" type="button">复制激活码</button>' +
@@ -1540,10 +1547,12 @@
     var mqttInfo = svcs.mqtt || {};
     var mqttEnabled = mqttInfo.enabled === true;
     var mqttRunning = mqttInfo.running === true;
-    var svcHtml = [
+    var coreSvcHtml = [
       svcRow('xwebd 面板内核', 'xwebd', !!(svcs.xwebd && svcs.xwebd.running), false, false, '受保护'),
       svcRow('语音助手 sair', 'sair', !!(svcs.sair && svcs.sair.running), false, false, '受保护'),
-      svcRow('启动看门狗', 'boot_watchdog', !!(svcs.boot_watchdog && (svcs.boot_watchdog.deployed || svcs.boot_watchdog.running)), false, false, (svcs.boot_watchdog && svcs.boot_watchdog.running) ? '运行中' : '安全机制·受保护'),
+      svcRow('启动看门狗', 'boot_watchdog', !!(svcs.boot_watchdog && (svcs.boot_watchdog.deployed || svcs.boot_watchdog.running)), false, false, (svcs.boot_watchdog && svcs.boot_watchdog.running) ? '运行中' : '安全机制·受保护')
+    ].join('');
+    var optSvcHtml = [
       svcRow('面板开机自启动', 'autostart', !!(svcs.xwebd && svcs.xwebd.autostart), !!(svcs.xwebd && svcs.xwebd.autostart), true, '写入 test.sh'),
       (usbSupported ? svcRow('USB 存储卡', 'usb_lun', !!usbInfo.enabled, !!usbInfo.enabled, true, '存储卡模式') : ''),
       svcRow('本地微聊（wxbridge）', 'mqtt', mqttEnabled || mqttRunning, mqttEnabled, true, mqttEnabled ? (mqttRunning ? '本地微聊 :8095' : '启动中…') : '关闭后释放微聊后台内存'),
@@ -1588,8 +1597,11 @@
           '<ul class="diag-list">' + (diagHtml || '<li><span>暂无自检数据</span></li>') + '</ul>' +
         '</div>' +
         '<div class="card dev-card">' +
-          '<div class="card-head"><h2>服务开关</h2></div>' +
-          '<div class="dev-toggle-list">' + svcHtml + '</div>' +
+          '<div class="card-head"><h2>服务开关</h2><span class="hint">按重要程度排序 · 可手动选择项在最下方</span></div>' +
+          '<div class="dev-toggle-list">' +
+            '<div class="svc-group-title">核心服务（受保护）</div>' + coreSvcHtml +
+            '<div class="svc-group-title">可选服务（手动选择）</div>' + optSvcHtml +
+          '</div>' +
           '<div class="card-head" style="margin-top:16px"><h3>助手运行环境自检</h3><span class="hint">' + esc(aenv.summary || '') + '</span></div>' +
           '<ul class="diag-list">' + (envHtml || '<li><span>暂无自检数据</span></li>') + '</ul>' +
         '</div>' +
@@ -1669,19 +1681,22 @@
         }
       });
     })();
-    bind('devUpdAutoAll', async function(){
-      var el = $('devUpdAutoAll'), on = el.checked;
-      try{
-        var r = await panelApi('/api/updates/config', jsonOpts('PUT', { auto_all: on }));
-        if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
-        state.updateConfig = { auto_all: !!(r.data && r.data.auto_all), plugins: (r.data && r.data.plugins) || {} };
-        toast(on ? '已开启自动检测并更新（插件还需在插件页单独开启）' : '已关闭自动检测并更新总开关');
-      }catch(e){
-        el.checked = !on;
-        toast('保存自动更新开关失败：' + e.message);
-      }
-      renderUpdatePanel();
-    });
+    (function(){
+      var el = $('devUpdAutoAll'); if(!el) return;
+      el.addEventListener('change', async function(){
+        var on = el.checked;
+        try{
+          var r = await panelApi('/api/updates/config', jsonOpts('PUT', { auto_all: on }));
+          if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+          state.updateConfig = { auto_all: !!(r.data && r.data.auto_all), plugins: (r.data && r.data.plugins) || {} };
+          toast(on ? '已开启自动检测并更新（插件还需在插件页单独开启）' : '已关闭自动检测并更新总开关');
+        }catch(e){
+          el.checked = !on;
+          toast('保存自动更新开关失败：' + e.message);
+        }
+        renderUpdatePanel();
+      });
+    })();
     bind('devXwebdSave', async function(){
       var btn = $('devXwebdSave');
       var payload = { log_level: $('devXwebdLog').value, upload_max_mb: Number($('devXwebdUpload').value) || 10 };

@@ -96,6 +96,10 @@
       var btn = document.querySelector('.tab[data-tab="' + tab + '"]');
       if(btn) btn.hidden = !has[PLUGIN_TAB_MAP[tab]];
     });
+    document.querySelectorAll('[data-plugin-tab]').forEach(function(el){
+      var pname = el.getAttribute('data-plugin-tab');
+      el.hidden = !has[pname];
+    });
     if(PLUGIN_TAB_MAP[activeTab] && !has[PLUGIN_TAB_MAP[activeTab]]){
       switchTab('overview');
     }
@@ -229,8 +233,6 @@
     $('stBatt').innerHTML = online
       ? (esc(dev.pct == null ? '--' : dev.pct) + '% ' + (charging ? pill('充电中','warn') : ''))
       : '--';
-    $('stWifi').innerHTML = online
-      ? (dev.wifi ? pill('已连接','ok') : pill('未连接','bad')) : '--';
     $('stState').innerHTML = online
       ? pill(STATE_NAMES[dev.state] || dev.state || '未知', dev.clock_active ? 'info' : 'ok') : pill('离线','bad');
     $('stStyle').textContent = online ? (dev.style_name || currentId || '--') : '--';
@@ -770,7 +772,8 @@
   async function scanDevices(){
     if(busy) return;
     busy = true;
-    $('btnScan').disabled = true; $('btnScanTop').disabled = true;
+    if($('btnScan')) $('btnScan').disabled = true;
+    $('btnScanTop').disabled = true;
     toast('正在扫描局域网中的设备…');
     try{
       var r = await api('api/scan');
@@ -786,11 +789,12 @@
       toast('扫描失败：' + e.message);
     }finally{
       busy = false;
-      $('btnScan').disabled = false; $('btnScanTop').disabled = false;
+      if($('btnScan')) $('btnScan').disabled = false;
+      $('btnScanTop').disabled = false;
     }
   }
 
-  $('btnRefresh').addEventListener('click', function(){
+  if($('btnRefresh')) $('btnRefresh').addEventListener('click', function(){
     fetchHub();
     refreshPluginTabs();
     if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
@@ -805,11 +809,19 @@
     if(DEVICE_TABS.indexOf(activeTab) >= 0 && window.XZDevice && window.XZDevice.refreshActive) window.XZDevice.refreshActive();
     toast('已刷新');
   });
-  $('btnScan').addEventListener('click', scanDevices);
+  if($('btnScan')) $('btnScan').addEventListener('click', scanDevices);
   $('btnScanTop').addEventListener('click', scanDevices);
   $('btnShow').addEventListener('click', showNow);
-  $('btnGoClock').addEventListener('click', function(){ switchTab('clock'); });
-  $('btnGoWechat').addEventListener('click', function(){ switchTab('wechat'); });
+  if($('btnQuickShow')) $('btnQuickShow').addEventListener('click', showNow);
+  if($('btnQuickRefresh')) $('btnQuickRefresh').addEventListener('click', function(){
+    fetchHub();
+    refreshPluginTabs();
+    if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
+    toast('已刷新');
+  });
+  document.querySelectorAll('[data-goto-tab]').forEach(function(b){
+    b.addEventListener('click', function(){ switchTab(b.getAttribute('data-goto-tab')); });
+  });
   if($('btnHubRefresh')) $('btnHubRefresh').addEventListener('click', async function(){
     var btn = this;
     btn.disabled = true; btn.textContent = '同步中…';

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 
@@ -81,7 +81,6 @@
     <div class="stats">
       <div class="stat"><div class="k">设备在线</div><div class="v" id="stOnline">--</div></div>
       <div class="stat"><div class="k">电量</div><div class="v" id="stBatt">--</div></div>
-      <div class="stat"><div class="k">WiFi</div><div class="v" id="stWifi">--</div></div>
       <div class="stat"><div class="k">设备状态</div><div class="v" id="stState">--</div></div>
       <div class="stat"><div class="k">当前风格</div><div class="v" id="stStyle">--</div></div>
       <div class="stat"><div class="k">HA MQTT 桥接</div><div class="v" id="stMqtt">--</div></div>
@@ -107,12 +106,36 @@
 
       <div class="side-stack">
         <div class="card">
-          <div class="card-head"><h3>快捷操作</h3></div>
-          <div class="quick-grid">
-            <button class="btn" id="btnGoClock" type="button">切换风格</button>
-            <button class="btn" id="btnGoWechat" type="button">打开微聊</button>
-            <button class="btn" id="btnScan" type="button">扫描设备</button>
-            <button class="btn" id="btnRefresh" type="button">刷新状态</button>
+          <div class="card-head"><h3>功能入口</h3><span class="hint">常用功能一键直达</span></div>
+          <div class="entry-grid">
+            <button class="entry-card" type="button" data-goto-tab="clock">
+              <span class="entry-title">时钟风格</span><span class="entry-desc">风格 / 时间 / 省电</span>
+            </button>
+            <button class="entry-card" type="button" data-goto-tab="wechat">
+              <span class="entry-title">本地微聊</span><span class="entry-desc">消息与 AMR 语音</span>
+            </button>
+            <button class="entry-card" type="button" data-goto-tab="plugins">
+              <span class="entry-title">插件与灯控</span><span class="entry-desc">呼吸头灯 / 按键背灯</span>
+            </button>
+            <button class="entry-card" type="button" data-goto-tab="assistant">
+              <span class="entry-title">助手与时长限制</span><span class="entry-desc">参数 / 时段 / 实时对话</span>
+            </button>
+            <button class="entry-card" type="button" data-goto-tab="system">
+              <span class="entry-title">系统更新与修复</span><span class="entry-desc">版本 / 服务 / 维护</span>
+            </button>
+            <button class="entry-card" type="button" data-goto-tab="logs">
+              <span class="entry-title">日志</span><span class="entry-desc">级别 / 下载 / 排查</span>
+            </button>
+            <button class="entry-card" type="button" data-goto-tab="files" data-plugin-tab="files">
+              <span class="entry-title">文件管理</span><span class="entry-desc">上传 / 下载 / 删除</span>
+            </button>
+            <button class="entry-card" type="button" data-goto-tab="processes" data-plugin-tab="procs">
+              <span class="entry-title">进程管理</span><span class="entry-desc">查看 / 启停 / 重启</span>
+            </button>
+          </div>
+          <div class="inline-actions" style="margin-top:10px">
+            <button class="btn sm primary" id="btnQuickShow" type="button">立即显示时钟</button>
+            <button class="btn sm ghost" id="btnQuickRefresh" type="button">刷新状态</button>
           </div>
           <div class="dev-links" id="devLinks" style="margin-top:12px"></div>
         </div>
@@ -164,10 +187,10 @@
         <span>保存后立即写入设备 xclock.conf</span>
       </div>
       <form class="card" id="clockCfgForm" autocomplete="off">
-        <div class="cfg-groups">
+        <div class="cfg-groups cfg-groups-3">
           <div class="cfg-group">
-            <h3>时钟行为</h3>
-            <div class="cfg-grid">
+            <h3>时间参数</h3>
+            <div class="cfg-grid cfg-grid-1">
               <label class="cfg-field">无操作进入时钟（秒）
                 <input id="cfgIdle" type="number" min="3" max="7200">
               </label>
@@ -177,20 +200,14 @@
               <label class="cfg-field">语音结束回时钟（秒）
                 <input id="cfgVoiceEnd" type="number" min="1" max="120">
               </label>
-              <label class="cfg-field">待机时钟功能
-                <span class="cfg-switch-line"><span id="cfgEnabledTxt">开启</span><input id="cfgEnabled" class="dev-switch" type="checkbox" checked></span>
-              </label>
-              <label class="cfg-field">休眠模式（默认关闭；启用后息屏省电，仅点屏/唤醒键恢复）
-                <span class="cfg-switch-line"><span id="cfgSleepModeTxt">关闭休眠模式</span><input id="cfgSleepMode" class="dev-switch" type="checkbox"></span>
-              </label>
-              <label class="cfg-field">休眠等待（秒）
-                <input id="cfgSleepSec" type="number" min="5" max="3600" step="1" value="60">
-              </label>
             </div>
           </div>
           <div class="cfg-group">
-            <h3>低电量省电</h3>
+            <h3>待机与省电</h3>
             <div class="cfg-grid">
+              <label class="cfg-field">待机时钟功能
+                <span class="cfg-switch-line"><span id="cfgEnabledTxt">开启</span><input id="cfgEnabled" class="dev-switch" type="checkbox" checked></span>
+              </label>
               <label class="cfg-field">低电量省电
                 <span class="cfg-switch-line"><span id="cfgPowerSaveTxt">开启</span><input id="cfgPowerSave" class="dev-switch" type="checkbox" checked></span>
               </label>
@@ -200,6 +217,18 @@
               <label class="cfg-field">省电显示时长（秒）
                 <input id="cfgPowerClock" type="number" min="2" max="45">
               </label>
+            </div>
+          </div>
+          <div class="cfg-group">
+            <h3>休眠模式</h3>
+            <div class="cfg-grid cfg-grid-1">
+              <label class="cfg-field" title="默认关闭；启用后息屏省电，仅点屏/唤醒键恢复">休眠模式
+                <span class="cfg-switch-line"><span id="cfgSleepModeTxt">关闭休眠模式</span><input id="cfgSleepMode" class="dev-switch" type="checkbox"></span>
+              </label>
+              <label class="cfg-field">休眠等待（秒）
+                <input id="cfgSleepSec" type="number" min="5" max="3600" step="1" value="60">
+              </label>
+              <div class="hint">启用后息屏省电，仅点屏或唤醒键恢复；默认关闭。</div>
             </div>
           </div>
         </div>
@@ -300,7 +329,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=30"></script>
-<script src="app.js?v=20"></script>
+<script src="device.js?v=31"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>
