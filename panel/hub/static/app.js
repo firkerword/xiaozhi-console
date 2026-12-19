@@ -39,7 +39,8 @@
   var cfgDirty = false;
   var activeTab = 'overview';
   var DEVICE_TABS = ['plugins','assistant','files','logs','processes','system'];
-    var wxLastSig = '';
+  var PLUGIN_TAB_MAP = { files: 'files', processes: 'procs' };
+  var wxLastSig = '';
   var wxBusy = false;
   var wxErrorShown = false;
 
@@ -52,6 +53,8 @@
   }
   function switchTab(name, updateHash){
     if(['overview','clock','wechat','plugins','assistant','files','logs','processes','system'].indexOf(name) < 0) name = 'overview';
+    var tabBtn = document.querySelector('.tab[data-tab="' + name + '"]');
+    if(tabBtn && tabBtn.hidden) name = 'overview';
     activeTab = name;
     document.querySelectorAll('.tab').forEach(function(b){
       var on = b.getAttribute('data-tab') === name;
@@ -82,6 +85,25 @@
     b.addEventListener('click', function(){ switchTab(b.getAttribute('data-tab')); });
   });
   window.addEventListener('hashchange', function(){ switchTab(tabFromHash(), false); });
+
+  function applyPluginTabs(names){
+    var has = {};
+    (names || []).forEach(function(n){ has[n] = true; });
+    Object.keys(PLUGIN_TAB_MAP).forEach(function(tab){
+      var btn = document.querySelector('.tab[data-tab="' + tab + '"]');
+      if(btn) btn.hidden = !has[PLUGIN_TAB_MAP[tab]];
+    });
+    if(PLUGIN_TAB_MAP[activeTab] && !has[PLUGIN_TAB_MAP[activeTab]]){
+      switchTab('overview');
+    }
+  }
+  async function refreshPluginTabs(){
+    try{
+      var r = await api('panel/api/plugins');
+      var d = (r && r.data) || {};
+      if(d && !d.error) applyPluginTabs((d.plugins || []).map(function(p){ return p.name; }));
+    }catch(e){}
+  }
 
   /* ---------- 概览渲染 ---------- */
   function renderHub(){
@@ -647,11 +669,13 @@
 
   $('btnRefresh').addEventListener('click', function(){
     fetchHub();
+    refreshPluginTabs();
     if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
     toast('已刷新');
   });
   $('btnRefreshTop').addEventListener('click', function(){
     fetchHub();
+    refreshPluginTabs();
     if(activeTab === 'wechat') wxRefresh(true);
     if(activeTab === 'clock') loadClockBrightness();
     if(activeTab === 'overview' && window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
@@ -672,10 +696,13 @@
   window.XZCore = {
     base: BASE, api: api, toast: toast, esc: esc, $: $, pill: pill,
     getHub: function(){ return hub; },
-    getActiveTab: function(){ return activeTab; }
+    getActiveTab: function(){ return activeTab; },
+    applyPluginTabs: applyPluginTabs,
+    refreshPluginTabs: refreshPluginTabs
   };
   if (window.XZDevice && window.XZDevice.init) window.XZDevice.init(window.XZCore);
   switchTab(tabFromHash(), false);
+  refreshPluginTabs();
   fetchHub();
   if(activeTab === 'wechat') wxRefresh(true);
 })();

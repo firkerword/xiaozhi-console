@@ -19,11 +19,10 @@
     battery: { cn: '电池守护', desc: '电池采样记录、电压/电流估算与低电关机守护' },
     demo: { cn: '框架演示', desc: '插件框架演示与崩溃隔离测试' },
     files: { cn: '文件管理', desc: '设备文件浏览、下载、上传与清理' },
-    lights: { cn: '灯控管理', desc: '屏幕背光、呼吸灯与按键背光控制' },
+    lights: { cn: '灯控管理', desc: '屏幕亮度、呼吸头灯、按键背灯各自独立控制（按键背灯总开关关闭后任何场景不点亮）' },
     procs: { cn: '进程管理', desc: '设备进程清单查看与启停控制' },
-    usb: { cn: 'USB 模式', desc: 'USB 存储模式查询与重选' },
     wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
-    eyes: { cn: '凯伦像素眼表情包', desc: '凯伦像素眼 SWF 风格包管理，支持在原厂动画/凯伦像素眼之间切换' }
+    eyes: { cn: '表情包管理', desc: '眼睛表情包风格切换（原厂动画 / 凯伦像素眼 / OLED 灵动大眼）' }
   };
 
   function panelApi(path, opts){
@@ -121,6 +120,7 @@
     if(name !== 'plugins') stopDemoTimer();
     state.active = name;
     await ensureConnected(false);
+    if(window.XZCore && window.XZCore.refreshPluginTabs) window.XZCore.refreshPluginTabs();
     await renderActive();
   }
   async function overview(){
@@ -243,6 +243,7 @@
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
+    if(window.XZCore && window.XZCore.applyPluginTabs) window.XZCore.applyPluginTabs(installed.map(function(p){ return p.name; }));
     var repo = state.repoCache || null;
     var repoErr = '';
     var eyes = (rs[1].data && !rs[1].data.error) ? rs[1].data : null;
@@ -296,8 +297,8 @@
         extra = '<div class="plugin-detail plugin-settings">' +
           '<div class="plugin-set-row"><span>屏幕亮度</span><input id="plgBlSlider" type="range" min="1" max="100" step="1" value="' + blPct + '"><output id="plgBlOut">' + blPct + '%</output></div>' +
           '<div class="plugin-set-row"><span>持久生效</span><input id="plgBlPersist" class="dev-switch" type="checkbox"' + (persistOn ? ' checked' : '') + '></div>' +
-          '<div class="plugin-set-row"><span>呼吸灯</span><input id="plgLed" class="dev-switch" type="checkbox"' + (ledOn ? ' checked' : '') + '></div>' +
-          '<div class="plugin-set-row"><span>按键背光</span><input id="plgKeyBl" class="dev-switch" type="checkbox"' + (keyOn ? ' checked' : '') + '></div>' +
+          '<div class="plugin-set-row"><span title="只受自身开关控制，不受息屏/时钟影响">呼吸头灯</span><input id="plgLed" class="dev-switch" type="checkbox"' + (ledOn ? ' checked' : '') + '></div>' +
+          '<div class="plugin-set-row"><span title="总开关：关闭后任何场景（唤醒/时钟/亮屏）都不会点亮；开启后随息屏关闭、唤醒/时钟点亮自动同步">按键背灯（总开关）</span><input id="plgKeyBl" class="dev-switch" type="checkbox"' + (keyOn ? ' checked' : '') + '></div>' +
           '</div>';
       }
       if(p.name === 'wakecfg' && wake && wake.available !== false && wake.main_word !== undefined){
@@ -738,13 +739,13 @@
     onCheck('plgLed', async function(){
       var el = $('plgLed'), on = el.checked;
       var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:'led', action:on?'enable':'disable'}));
-      if(r.ok && r.data && !r.data.error) toast((on?'已开启':'已关闭')+'呼吸灯');
+      if(r.ok && r.data && !r.data.error) toast((on?'已开启':'已关闭')+'呼吸头灯');
       else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
     });
     onCheck('plgKeyBl', async function(){
       var el = $('plgKeyBl'), on = el.checked;
       var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:'key_backlight', action:on?'enable':'disable'}));
-      if(r.ok && r.data && !r.data.error) toast((on?'已开启':'已关闭')+'按键背光');
+      if(r.ok && r.data && !r.data.error) toast((on?'已开启':'已关闭')+'按键背灯总开关');
       else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
     });
     onCheck('plgBattFullPrompt', async function(){
@@ -809,9 +810,9 @@
     var daysMask = (sched.days != null ? sched.days : 127);
     var dayNames = ['日','一','二','三','四','五','六'];
     var dayHtml = dayNames.map(function(dn, idx){
-      return '<label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;color:var(--dim);font-size:12px">' +
-        '<input type="checkbox" class="dev-day" value="' + (1 << idx) + '"' + ((daysMask & (1 << idx)) ? ' checked' : '') + '>' + dn + '</label>';
+      return '<label class="dev-day-chip"><input type="checkbox" class="dev-day" value="' + (1 << idx) + '"' + ((daysMask & (1 << idx)) ? ' checked' : '') + '><span>' + dn + '</span></label>';
     }).join('');
+    var schedNote = sched.enable ? (sched.in_span === 0 ? ' · 当前处于禁止时段' : ' · 当前在可用时段') : '';
     var limitStat = '';
     if(ul.enable){
       var spent = Math.floor((ul.spent_sec || 0) / 60);
@@ -821,6 +822,18 @@
     }else{
       limitStat = '今日已用 ' + Math.floor((ul.spent_sec || 0) / 60) + ' 分钟（限制未启用）';
     }
+    limitStat += schedNote;
+    function parseSpanCsv(csv){
+      return String(csv || '').split(',').map(function(s){
+        s = s.trim();
+        var m = s.match(/^(\d{2}):?(\d{2})-(\d{2}):?(\d{2})$/);
+        if(!m) return null;
+        var ah = Number(m[1]), am = Number(m[2]), bh = Number(m[3]), bm = Number(m[4]);
+        if(ah > 23 || bh > 23 || am > 59 || bm > 59 || (ah === bh && am === bm)) return null;
+        return { start: m[1] + ':' + m[2], end: m[3] + ':' + m[4] };
+      }).filter(Boolean).slice(0, 4);
+    }
+    var initialSpans = parseSpanCsv(sched.spans || '');
     var precacheOn = !!(svcs.audio_precache && svcs.audio_precache.enabled);
     var mcpSet = !!(cfg.mcp_endpoint && String(cfg.mcp_endpoint).trim());
     var body = $('devBody-assistant');
@@ -876,13 +889,22 @@
         '</div>' +
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>每日使用时长限制</h2><span class="hint">' + esc(limitStat) + '</span></div>' +
-        '<div class="dev-form-grid">' +
+        '<div class="dev-form-grid cols3">' +
           '<label class="cfg-field">启用限制<span class="cfg-switch-line"><span>启用每日时长限制</span><input id="devUlEnable" class="dev-switch" type="checkbox"' + (ul.enable ? ' checked' : '') + '></span></label>' +
           '<label class="cfg-field">每日上限（分钟）<input id="devUlMinutes" type="number" min="1" max="1440" value="' + esc(ul.minutes || 60) + '"></label>' +
-          '<label class="cfg-field">允许延迟工具<span class="cfg-switch-line"><span>允许延迟工具</span><input id="devUlDelay" class="dev-switch" type="checkbox"' + (ul.delay_tool ? ' checked' : '') + '></span></label>' +
-          '<label class="cfg-field">定时时段生效<span class="cfg-switch-line"><span>仅在时段内限制</span><input id="devUlSched" class="dev-switch" type="checkbox"' + (sched.enable ? ' checked' : '') + '></span></label>' +
-          '<div class="cfg-field">生效星期<div style="padding-top:4px">' + dayHtml + '</div></div>' +
-          '<label class="cfg-field">生效时间段（逗号分隔，如 1600-2000,2100-2200）<input id="devUlSpans" type="text" value="' + esc(sched.spans || '') + '" placeholder="1600-2000,2100-2200"></label>' +
+          '<label class="cfg-field">允许延迟工具<span class="cfg-switch-line"><span>允许语音临时延迟</span><input id="devUlDelay" class="dev-switch" type="checkbox"' + (ul.delay_tool ? ' checked' : '') + '></span></label>' +
+        '</div>' +
+        '<div class="dev-schedule-panel">' +
+          '<div class="dev-schedule-head"><h3>可用时段限制（时段外锁定）</h3><label class="dev-sched-switch"><input id="devUlSched" class="dev-switch" type="checkbox"' + (sched.enable ? ' checked' : '') + '>启用时段锁</label></div>' +
+          '<div class="dev-schedule-grid">' +
+            '<div class="cfg-field">允许使用星期<div class="dev-weekday-row">' + dayHtml + '</div>' +
+              '<div class="dev-weekday-tools"><button class="btn sm" type="button" data-day-preset="all">每天</button><button class="btn sm" type="button" data-day-preset="work">工作日</button><button class="btn sm" type="button" data-day-preset="weekend">周末</button><button class="btn sm" type="button" data-day-preset="none">清空</button></div>' +
+              '<div class="hint">未勾选的星期全天锁定；未添加时段时仅按星期限制</div>' +
+            '</div>' +
+            '<div class="cfg-field">允许使用时段<div class="dev-span-list" id="devUlSpanList"></div>' +
+              '<div class="inline-actions" style="margin-top:6px"><button class="btn sm" id="devUlAddSpan" type="button">添加时段</button><span class="hint">最多 4 段，跨午夜如 22:00–07:00 也支持</span></div>' +
+            '</div>' +
+          '</div>' +
         '</div>' +
         '<div class="inline-actions" style="margin-top:12px"><button class="btn sm primary" id="devUlSave" type="button">保存时长限制</button></div>' +
       '</div>' +
@@ -900,6 +922,52 @@
       '</div>';
     var volEl = $('devAsstVolume'), volOut = $('devAsstVolumeOut');
     if(volEl && volOut) volEl.addEventListener('input', function(){ volOut.textContent = volEl.value + '%'; });
+    function renderUlSpans(spans){
+      var wrap = $('devUlSpanList');
+      if(!wrap) return;
+      if(!spans.length){
+        wrap.innerHTML = '<div class="dev-span-empty">未添加时段（仅按星期限制）</div>';
+        return;
+      }
+      wrap.innerHTML = spans.map(function(sp, idx){
+        return '<div class="dev-span-row">' +
+          '<input class="dev-span-input" type="time" value="' + esc(sp.start) + '" data-span-start aria-label="开始时间">' +
+          '<span class="dev-span-sep">至</span>' +
+          '<input class="dev-span-input" type="time" value="' + esc(sp.end) + '" data-span-end aria-label="结束时间">' +
+          '<button class="btn sm danger" type="button" data-span-del="' + idx + '">删除</button></div>';
+      }).join('');
+      wrap.querySelectorAll('[data-span-del]').forEach(function(b){
+        b.addEventListener('click', function(){
+          var cur = collectUlSpans();
+          cur.splice(Number(b.getAttribute('data-span-del')), 1);
+          renderUlSpans(cur);
+        });
+      });
+    }
+    function collectUlSpans(){
+      var wrap = $('devUlSpanList');
+      if(!wrap) return [];
+      return Array.from(wrap.querySelectorAll('.dev-span-row')).map(function(row){
+        return {
+          start: ((row.querySelector('[data-span-start]') || {}).value || ''),
+          end: ((row.querySelector('[data-span-end]') || {}).value || '')
+        };
+      });
+    }
+    renderUlSpans(initialSpans);
+    bind('devUlAddSpan', function(){
+      var spans = collectUlSpans();
+      if(spans.length >= 4){ toast('最多添加 4 个时段'); return; }
+      spans.push({ start: '16:00', end: '20:00' });
+      renderUlSpans(spans);
+    });
+    body.querySelectorAll('[data-day-preset]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var preset = b.getAttribute('data-day-preset');
+        var mask = preset === 'all' ? 127 : (preset === 'work' ? 62 : (preset === 'weekend' ? 65 : 0));
+        body.querySelectorAll('.dev-day').forEach(function(cb){ cb.checked = !!(mask & Number(cb.value)); });
+      });
+    });
     bind('devAsstRefresh', function(){ renderActive(); });
     bind('devAsstCopyAct', function(){
       var txt = ($('devAsstActCode') || {}).textContent || '';
@@ -965,13 +1033,32 @@
     });
     bind('devUlSave', async function(){
       var btn = $('devUlSave');
+      var enable = $('devUlEnable').checked, schedOn = $('devUlSched').checked;
+      var minutes = Number($('devUlMinutes').value);
+      if(!isFinite(minutes) || minutes < 1 || minutes > 1440){ toast('每日上限需为 1–1440 分钟'); return; }
       var mask = 0;
       body.querySelectorAll('.dev-day').forEach(function(cb){ if(cb.checked) mask |= Number(cb.value); });
-      var spans = ($('devUlSpans').value || '').trim().replace(/\s+/g, '');
-      var spansField = [ $('devUlSched').checked ? 1 : 0, mask ].concat(spans ? spans.split(',') : []).join(',');
+      var spans = collectUlSpans();
+      var norm = [], seen = {};
+      for(var i = 0; i < spans.length; i++){
+        var st = spans[i].start, en = spans[i].end;
+        if(!st || !en){ toast('请完整填写每个时段的开始和结束时间'); return; }
+        var a = st.replace(':', ''), b = en.replace(':', '');
+        if(!/^\d{4}$/.test(a) || !/^\d{4}$/.test(b)){ toast('时间格式无效'); return; }
+        var ah = Number(a.slice(0, 2)), am = Number(a.slice(2)), bh = Number(b.slice(0, 2)), bm = Number(b.slice(2));
+        if(ah > 23 || bh > 23 || am > 59 || bm > 59 || a === b){ toast('时段起止时间无效（开始和结束不能相同）'); return; }
+        var key = a + '-' + b;
+        if(seen[key]) continue;
+        seen[key] = 1;
+        norm.push({ a: a, b: b });
+      }
+      norm.sort(function(x, y){ return Number(x.a) - Number(y.a); });
+      if(schedOn && !mask){ toast('启用时段锁时请至少选择一个允许使用的星期'); return; }
+      if(schedOn && !norm.length){ toast('启用时段锁时请至少添加一个可用时段'); return; }
+      var spansField = [schedOn ? 1 : 0, mask].concat(norm.map(function(x){ return x.a + '-' + x.b; })).join(',');
       var payload = {
-        use_limit_enable: $('devUlEnable').checked ? 1 : 0,
-        use_limit_minutes: Number($('devUlMinutes').value),
+        use_limit_enable: enable ? 1 : 0,
+        use_limit_minutes: minutes,
         use_limit_delay_tool: $('devUlDelay').checked ? 1 : 0,
         use_limit_spans: spansField
       };
@@ -1187,15 +1274,13 @@
       panelApi('/api/xwebd/config'),
       panelApi('/api/xwebd/diag'),
       panelApi('/api/services'),
-      panelApi('/api/assistant/env'),
-      panelApi('/api/wxbridge')
+      panelApi('/api/assistant/env')
     ]);
     var ver = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var xcfg = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
     var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
     var svcs = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
     var aenv = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
-    var wx = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
     var diagHtml = (diag.items || []).map(function(it){
       return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || '') + '</b></li>';
     }).join('');
@@ -1207,17 +1292,19 @@
         (hint ? ' <span class="hint">' + esc(hint) + '</span>' : '') + '</span>' +
         (canToggle ? '<input class="dev-switch" type="checkbox" data-svc-toggle="' + esc(key) + '"' + (checked ? ' checked' : '') + '>' : '') + '</div>';
     }
+    var usbInfo = svcs.usb_lun || {};
+    var usbSupported = usbInfo.supported === true;
+    var mqttInfo = svcs.mqtt || {};
+    var mqttEnabled = mqttInfo.enabled === true;
+    var mqttRunning = mqttInfo.running === true;
     var svcHtml = [
       svcRow('xwebd 面板内核', 'xwebd', !!(svcs.xwebd && svcs.xwebd.running), false, false, '受保护'),
-      svcRow('面板开机自启动', 'autostart', !!(svcs.xwebd && svcs.xwebd.autostart), !!(svcs.xwebd && svcs.xwebd.autostart), true, '写入 test.sh'),
       svcRow('语音助手 sair', 'sair', !!(svcs.sair && svcs.sair.running), false, false, '受保护'),
-      svcRow('Telnet 终端', 'telnet', !!(svcs.telnet && svcs.telnet.running), !!(svcs.telnet && svcs.telnet.running), true, '调试用'),
-      svcRow('呼吸灯', 'led', !!(svcs.led && svcs.led.enabled), !!(svcs.led && svcs.led.enabled), true),
-      svcRow('按键背光', 'key_backlight', !!(svcs.key_backlight && svcs.key_backlight.enabled), !!(svcs.key_backlight && svcs.key_backlight.enabled), true),
-      svcRow('USB 存储卡', 'usb_lun', !!(svcs.usb_lun && svcs.usb_lun.enabled), !!(svcs.usb_lun && svcs.usb_lun.enabled), true),
-      svcRow('音频预缓存', 'audio_precache', !!(svcs.audio_precache && svcs.audio_precache.enabled), !!(svcs.audio_precache && svcs.audio_precache.enabled), true),
-      svcRow('启动看门狗', 'boot_watchdog', !!(svcs.boot_watchdog && svcs.boot_watchdog.deployed), false, false, (svcs.boot_watchdog && svcs.boot_watchdog.running) ? '运行中' : '安全机制·受保护'),
-      svcRow('微聊 MQTT 桥 (mqtt_handle)', 'wxbridge', !!(wx.enabled), !!(wx.enabled), true, '默认关闭')
+      svcRow('启动看门狗', 'boot_watchdog', !!(svcs.boot_watchdog && (svcs.boot_watchdog.deployed || svcs.boot_watchdog.running)), false, false, (svcs.boot_watchdog && svcs.boot_watchdog.running) ? '运行中' : '安全机制·受保护'),
+      svcRow('面板开机自启动', 'autostart', !!(svcs.xwebd && svcs.xwebd.autostart), !!(svcs.xwebd && svcs.xwebd.autostart), true, '写入 test.sh'),
+      (usbSupported ? svcRow('USB 存储卡', 'usb_lun', !!usbInfo.enabled, !!usbInfo.enabled, true, '存储卡模式') : ''),
+      svcRow('本地微聊（wxbridge）', 'mqtt', mqttEnabled || mqttRunning, mqttEnabled, true, mqttEnabled ? (mqttRunning ? '本地微聊 :8095' : '启动中…') : '关闭后释放微聊后台内存'),
+      svcRow('Telnet 终端', 'telnet', !!(svcs.telnet && svcs.telnet.running), !!(svcs.telnet && svcs.telnet.running), true, '调试端口 23')
     ].join('');
     sectionBody().innerHTML =
       '<div class="dev-two even">' +
@@ -1268,10 +1355,9 @@
           sw.checked = true;
           return;
         }
-        var r = (key === 'wxbridge')
-          ? await panelApi('/api/wxbridge', jsonOpts('POST', {enabled:on}))
-          : await panelApi('/api/services/toggle', jsonOpts('POST', {service:key, action: on ? 'enable' : 'disable'}));
-        if(r.ok && r.data && !r.data.error){ toast((on ? '已开启 ' : '已关闭 ') + key); renderActive(); }
+        var r = await panelApi('/api/services/toggle', jsonOpts('POST', {service:key, action: on ? 'enable' : 'disable'}));
+        var keyName = ({ mqtt:'本地微聊（wxbridge）', telnet:'Telnet 终端', autostart:'面板开机自启动', usb_lun:'USB 存储卡' })[key] || key;
+        if(r.ok && r.data && !r.data.error){ toast((on ? '已开启 ' : '已关闭 ') + keyName); renderActive(); }
         else { sw.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
       });
     });

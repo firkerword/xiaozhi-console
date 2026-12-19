@@ -358,6 +358,24 @@ table.dev-table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:5
 .dev-banner.bad{background:rgba(248,113,113,.10);border:1px solid rgba(248,113,113,.28);color:#fca5a5}
 .dev-banner.info{background:rgba(90,214,255,.09);border:1px solid rgba(90,214,255,.25);color:#bae6fd}
 .inline-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dev-form-grid.cols3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.dev-schedule-panel{margin-top:12px;padding:12px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(10,18,32,.38)}
+.dev-schedule-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.dev-schedule-head h3{margin:0;font-size:13px;font-weight:800;color:var(--accent)}
+.dev-sched-switch{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--txt);cursor:pointer}
+.dev-schedule-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dev-weekday-row{display:flex;flex-wrap:wrap;gap:5px}
+.dev-day-chip{display:inline-flex;align-items:center;cursor:pointer}
+.dev-day-chip input{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+.dev-day-chip span{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:rgba(6,11,21,.65);font-size:12px;font-weight:700;color:var(--dim);transition:.15s}
+.dev-day-chip input:checked + span{color:#06111f;background:linear-gradient(135deg,#6fe0ff,#8aa0ff);border-color:transparent}
+.dev-weekday-tools{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+.dev-span-list{display:flex;flex-direction:column;gap:6px}
+.dev-span-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dev-span-input{width:auto;min-width:0;height:34px!important;padding:0 8px!important;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:9px;color-scheme:dark}
+.dev-span-sep{font-size:11px;color:var(--dim)}
+.dev-span-empty{font-size:12px;color:var(--dim);padding:6px 0}
+@media (max-width:720px){.dev-form-grid.cols3,.dev-schedule-grid{grid-template-columns:1fr}}
 
 /* 一级导航扁平化：9 个顶级分类，紧凑排列 */
 .tabs{gap:4px;flex-wrap:nowrap}
