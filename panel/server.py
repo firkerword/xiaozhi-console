@@ -16,6 +16,7 @@ server.py — Panel HTTP 服务器
 import json
 import logging
 import os
+import re
 import socket
 import sys
 import time
@@ -627,6 +628,36 @@ def _repo_http_get(rel_path, timeout=12):
         return resp.read()
 
 
+REPO_ROOT_BASE = (PLUGIN_REPO_BASE[:-len("plugins/")]
+                  if PLUGIN_REPO_BASE.endswith("plugins/") else PLUGIN_REPO_BASE)
+
+
+def _repo_root_http_get(rel_path, timeout=15):
+    """读取主仓库根目录文件（device/...），复用 GitHub 代理设置。"""
+    rel = str(rel_path or "").strip()
+    if (not rel or rel.startswith("/") or ".." in rel or "\\" in rel
+            or any(ord(ch) < 32 for ch in rel)):
+        raise ValueError("invalid repo path")
+    url = REPO_ROOT_BASE + url_quote(rel, safe="/")
+    url += ("&" if "?" in url else "?") + "ts=%d" % int(time.time())
+    url = _plugin_proxy_url(url)
+    req = Request(url, headers={"User-Agent": "xiaozhi-console/1.0"})
+    with urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _ver_nums(v):
+    return [int(x) for x in re.findall(r"\d+", str(v or ""))]
+
+
+def _ver_cmp(a, b):
+    pa, pb = _ver_nums(a), _ver_nums(b)
+    n = max(len(pa), len(pb))
+    pa += [0] * (n - len(pa))
+    pb += [0] * (n - len(pb))
+    return (pa > pb) - (pa < pb)
+
+
 def _load_repo_disk_cache():
     try:
         if not os.path.exists(_PLUGIN_REPO_CACHE_FILE):
@@ -776,6 +807,191 @@ def _xwebd_upload_plugin_file(xwebd, filename, data, timeout=60):
         if attempt < 2:
             time.sleep(0.35)
     return res
+
+
+@_api_route("GET", "/api/updates/local")
+@_requires_xwebd
+def _api_updates_local(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/updates/local", timeout=10)
+
+
+@_api_route("GET", "/api/updates/config")
+@_requires_xwebd
+def _api_updates_config_get(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/updates/config", timeout=8)
+
+
+@_api_route("PUT", "/api/updates/config")
+@_requires_xwebd
+def _api_updates_config_put(handler, xwebd, body, query):
+    return xwebd._request("PUT", "/api/updates/config", data=body if isinstance(body, dict) else {}, timeout=8)
+
+
+@_api_route("GET", "/api/updates/check")
+@_requires_xwebd
+def _api_updates_check(handler, xwebd, body, query):
+    local = xwebd._request("GET", "/api/updates/local", timeout=10)
+    if not isinstance(local, dict) or local.get("error"):
+        err = (local or {}).get("error", "unknown") if isinstance(local, dict) else "invalid response"
+        return {"ok": False, "error": "读取设备版本失败: %s" % err}, 502
+    asst = xwebd._request("GET", "/api/assistant/status", timeout=6)
+    if not isinstance(asst, dict) or asst.get("error"):
+        asst = {}
+    fetch_errs = []
+
+    def _fetch_text(rel):
+        try:
+            return _repo_root_http_get(rel, timeout=12).decode("utf-8", "replace").strip()
+        except Exception as e:
+            fetch_errs.append("%s: %s" % (rel, e))
+            return ""
+
+    def _fetch_json(rel):
+        try:
+            return json.loads(_repo_root_http_get(rel, timeout=12).decode("utf-8", "replace"))
+        except Exception as e:
+            fetch_errs.append("%s: %s" % (rel, e))
+            return None
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        fx = ex.submit(_fetch_text, "device/xwebd/.version")
+        fs = ex.submit(_fetch_text, "device/assistant/.version")
+        fc = ex.submit(_fetch_json, "plugins/xclock/manifest.json")
+        latest_x = fx.result()
+        latest_s = fs.result()
+        xclock_mf = fc.result()
+
+    cur_x = (local.get("xwebd") or {}).get("version", "") if isinstance(local.get("xwebd"), dict) else str(local.get("xwebd") or "")
+    cur_s = asst.get("version") or ((local.get("sair") or {}).get("version") if isinstance(local.get("sair"), dict) else "")
+    xloc = local.get("xclock") if isinstance(local.get("xclock"), dict) else {}
+    components = [
+        {
+            "id": "xwebd", "name": "xwebd 设备控制台", "type": "xwebd", "installed": True,
+            "current": cur_x, "latest": latest_x,
+            "needsUpdate": bool(latest_x and _ver_cmp(latest_x, cur_x) > 0),
+        },
+        {
+            "id": "sair", "name": "sair 语音助手", "type": "sair", "installed": True,
+            "current": cur_s, "latest": latest_s,
+            "needsUpdate": bool(latest_s and _ver_cmp(latest_s, cur_s) > 0),
+        },
+        {
+            "id": "xclock", "name": "xclock 待机时钟", "type": "xclock", "installed": bool(xloc.get("installed")),
+            "current": xloc.get("version", ""), "latest": (xclock_mf or {}).get("version", ""),
+            "needsUpdate": bool(xloc.get("installed") and xclock_mf and xclock_mf.get("version")
+                                and _ver_cmp(xclock_mf.get("version"), xloc.get("version", "")) > 0),
+        },
+    ]
+    cfg = _plugin_repo_settings_public()
+    out = {
+        "ok": True,
+        "components": components,
+        "updates": len([c for c in components if c.get("needsUpdate")]),
+        "proxy_mode": cfg.get("mode", "direct"),
+        "proxy_prefix": cfg.get("proxy_prefix", ""),
+        "checked_at": int(time.time()),
+        "fetch_errors": fetch_errs,
+    }
+    if len(fetch_errs) >= 3:
+        return {"ok": False, "error": "无法读取 GitHub 版本信息（请更换 GitHub 线路后重试）", "detail": fetch_errs}, 502
+    return out
+
+
+@_api_route("POST", "/api/updates/run")
+@_requires_xwebd
+def _api_updates_run(handler, xwebd, body, query):
+    body = body if isinstance(body, dict) else {}
+    comp = str(body.get("component") or "").strip().lower()
+    if comp not in ("xwebd", "sair", "xclock"):
+        return {"ok": False, "error": "不支持的系统组件"}, 400
+    logger.info("服务端执行系统更新: %s", comp)
+    if comp == "xwebd":
+        data = _repo_root_http_get("device/xwebd/prebuilt/xwebd", timeout=30)
+        if len(data) < 100000:
+            return {"ok": False, "error": "xwebd 文件大小异常"}, 502
+        up = _xwebd_upload_plugin_file(xwebd, "xwebd_new", data, timeout=90)
+        if not up or up.get("error"):
+            return {"ok": False, "error": "上传 xwebd_new 失败: %s" % ((up or {}).get("error", "unknown"))}, 502
+        time.sleep(0.5)
+        r2 = xwebd._request("POST", "/api/self-update", data={}, timeout=8)
+        if isinstance(r2, dict) and r2.get("error"):
+            msg = str(r2.get("error", ""))
+            if not any(k in msg.lower() for k in ("timed out", "reset", "closed", "remote end", "connection")):
+                return {"ok": False, "error": "触发自更新失败: %s" % msg}, 502
+        return {"ok": True, "component": "xwebd", "rebooting": True,
+                "message": "xwebd 已替换，设备即将重启"}
+
+    if comp == "sair":
+        data = _repo_root_http_get("device/assistant/prebuilt/sair", timeout=30)
+        if len(data) < 500000:
+            return {"ok": False, "error": "sair 文件大小异常"}, 502
+        up = _xwebd_upload_plugin_file(xwebd, "sair_new", data, timeout=90)
+        if not up or up.get("error"):
+            return {"ok": False, "error": "上传 sair_new 失败: %s" % ((up or {}).get("error", "unknown"))}, 502
+        latest = _repo_root_http_get("device/assistant/.version", timeout=10).decode("utf-8", "replace").strip()
+        res = xwebd._request("POST", "/api/assistant/upgrade", data={}, timeout=15)
+        if isinstance(res, dict) and res.get("error"):
+            return {"ok": False, "error": "触发热更新失败: %s" % res.get("error")}, 502
+        end = time.time() + 25.0
+        while time.time() < end:
+            time.sleep(0.7)
+            st = xwebd._request("GET", "/api/assistant/status", timeout=5)
+            if (isinstance(st, dict) and not st.get("error") and st.get("running")
+                    and st.get("state") == "Idle"
+                    and (not latest or _ver_cmp(st.get("version"), latest) >= 0)):
+                return {"ok": True, "component": "sair", "version": st.get("version", latest),
+                        "message": "sair 热更新完成"}
+        return {"ok": False, "error": "sair 热更新等待超时"}, 504
+
+    mf = json.loads(_repo_root_http_get("plugins/xclock/manifest.json", timeout=12).decode("utf-8", "replace"))
+    files = mf.get("files") or []
+    if not files:
+        return {"ok": False, "error": "时钟更新清单为空"}, 502
+    for f in files:
+        path = f.get("path") if isinstance(f, dict) else None
+        remote = f.get("remote") if isinstance(f, dict) else None
+        if not path or not remote:
+            continue
+        data = _repo_root_http_get(path, timeout=30)
+        up = _xwebd_upload_plugin_file(xwebd, remote, data, timeout=60)
+        if not up or up.get("error"):
+            return {"ok": False, "error": "上传时钟文件失败 %s: %s" % (remote, (up or {}).get("error", "unknown"))}, 502
+    r = xwebd._request("POST", "/api/clock/update", data={}, timeout=15)
+    if isinstance(r, dict) and r.get("error"):
+        return {"ok": False, "error": "时钟更新失败: %s" % r.get("error")}, 502
+    try:
+        _xwebd_upload_plugin_file(xwebd, "plugins/xclock.json",
+                                  json.dumps(mf, ensure_ascii=False, indent=2).encode("utf-8"),
+                                  timeout=30)
+    except Exception:
+        pass
+    time.sleep(2.5)
+    return {"ok": True, "component": "xclock", "version": mf.get("version", ""),
+            "message": "xclock 更新完成并重启"}
+
+
+@_api_route("GET", "/api/network/test")
+@_requires_xwebd
+def _api_network_test(handler, xwebd, body, query):
+    host = ""
+    if query and query.get("host"):
+        host = str((query.get("host") or [""])[0])[:128]
+    if not host:
+        host = "github.com"
+    return xwebd._request("GET", "/api/network/test?host=" + url_quote(host, safe=""), timeout=8)
+
+
+@_api_route("POST", "/api/system/repair")
+@_requires_xwebd
+def _api_system_repair(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/system/repair", data={}, timeout=30)
+
+
+@_api_route("GET", "/api/assistant/live")
+@_requires_xwebd
+def _api_assistant_live(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/assistant/live", timeout=5)
 
 
 @_api_route("GET", "/api/plugins/repo/settings")

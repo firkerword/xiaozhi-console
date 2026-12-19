@@ -736,6 +736,25 @@
   $('btnWxClear').addEventListener('click', wxClearAll);
   if($('btnWxNick')) $('btnWxNick').addEventListener('click', function(){ wxEnsureNick(true); });
 
+  /* ---------- 主题切换 ---------- */
+  (function initTheme(){
+    function applyTheme(mode){
+      var light = (mode === 'light');
+      document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+      var lbl = $('themeLabel');
+      if(lbl) lbl.textContent = light ? '亮色主题' : '暗色主题';
+      try{ localStorage.setItem('xiaozhi_console_theme', light ? 'light' : 'dark'); }catch(e){}
+    }
+    var saved = 'dark';
+    try{ saved = localStorage.getItem('xiaozhi_console_theme') || 'dark'; }catch(e){}
+    applyTheme(saved);
+    if($('btnTheme')) $('btnTheme').addEventListener('click', function(){
+      var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      applyTheme(cur);
+      toast(cur === 'light' ? '已切换到亮色主题' : '已切换到暗色主题');
+    });
+  })();
+
   /* ---------- 扫描 / 刷新 / 顶栏按钮 ---------- */
   async function fetchHub(){
     try{

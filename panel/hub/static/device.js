@@ -12,7 +12,17 @@
     repoCache: null,
     eyes: null,
     demoTimer: null,
-    demoBusy: false
+    demoBusy: false,
+    updateCheck: null,
+    updateCheckedAt: 0,
+    updateChecking: false,
+    updateBusy: false,
+    updateError: '',
+    updateConfig: { auto_all: false, plugins: {} },
+    repoProxy: { mode: 'direct', custom: '', presets: [] },
+    netTesting: false,
+    netResult: '',
+    assistantTimer: null
   };
 
   var PLUGIN_META = {
@@ -110,14 +120,19 @@
   function stopDemoTimer(){
     if(state.demoTimer){ clearInterval(state.demoTimer); state.demoTimer = null; }
   }
+  function stopAssistantLive(){
+    if(state.assistantTimer){ clearInterval(state.assistantTimer); state.assistantTimer = null; }
+  }
   async function activate(name){
     if(!name || name === 'overview'){
       stopDemoTimer();
+      stopAssistantLive();
       await ensureConnected(false);
       await renderOverviewPanel();
       return;
     }
     if(name !== 'plugins') stopDemoTimer();
+    if(name !== 'assistant') stopAssistantLive();
     state.active = name;
     await ensureConnected(false);
     if(window.XZCore && window.XZCore.refreshPluginTabs) window.XZCore.refreshPluginTabs();
@@ -125,6 +140,7 @@
   }
   async function overview(){
     stopDemoTimer();
+    stopAssistantLive();
     await ensureConnected(false);
     await renderOverviewPanel();
   }
@@ -399,7 +415,10 @@
         return '<div class="plugin-card' + (isInstalled ? ' installed-yes' : '') + '">' +
           '<h3>' + esc(p.name || p.id) + ' ' + (isInstalled ? pill('已安装','ok') : pill('未安装','muted')) + '</h3>' +
           '<div class="plugin-tags">' + tags.map(function(t){ return '<span class="pill muted">' + esc(t) + '</span>'; }).join('') + '</div>' +
-          '<div class="plugin-meta">' + esc(p.description || mf.description || '') + '</div>' +
+          (function(){
+            var desc = p.description || mf.description || '';
+            return desc ? '<details class="plugin-detail plugin-intro"><summary>查看插件介绍</summary><div class="plugin-meta" style="margin:4px 0 0">' + esc(desc) + '</div></details>' : '';
+          })() +
           stickerHtml +
           '<div class="plugin-actions">' +
             '<button class="btn sm primary" data-repo-install="' + esc(p.id) + '" type="button">' + btnLabel + '</button>' +
@@ -876,6 +895,13 @@
           '</div>' +
         '</div>' +
         '<div class="card dev-card">' +
+          '<div class="card-head"><h2>实时对话</h2><span class="hint" id="devLiveHint">本页打开时自动刷新语音识别与回复</span></div>' +
+          '<div class="live-box">' +
+            '<div class="live-row"><span class="live-tag">你</span><span class="live-text empty" id="devLiveAsr">等待语音输入…</span></div>' +
+            '<div class="live-row"><span class="live-tag tts">助手</span><span class="live-text empty" id="devLiveTts">等待助手回复…</span></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card dev-card">' +
           '<div class="card-head"><h2>基础与聆听参数</h2><span class="hint">保存后写入设备配置</span></div>' +
           '<div class="dev-form-grid">' +
             '<label class="cfg-field">监听模式<select id="devAsstMode">' +
@@ -940,6 +966,27 @@
       '</div>';
     var volEl = $('devAsstVolume'), volOut = $('devAsstVolumeOut');
     if(volEl && volOut) volEl.addEventListener('input', function(){ volOut.textContent = volEl.value + '%'; });
+    stopAssistantLive();
+    async function tickLive(){
+      if(!window.XZCore || !window.XZCore.getActiveTab || window.XZCore.getActiveTab() !== 'assistant' || document.hidden) return;
+      try{
+        var lr = await panelApi('/api/assistant/live');
+        var ld = (lr.data && !lr.data.error) ? lr.data : {};
+        var asrEl = $('devLiveAsr'), ttsEl = $('devLiveTts');
+        if(asrEl){
+          var at = String(ld.asr || '');
+          asrEl.textContent = at || '等待语音输入…';
+          asrEl.classList.toggle('empty', !at);
+        }
+        if(ttsEl){
+          var tt = String(ld.tts || '');
+          ttsEl.textContent = tt || '等待助手回复…';
+          ttsEl.classList.toggle('empty', !tt);
+        }
+      }catch(e){}
+    }
+    tickLive();
+    state.assistantTimer = setInterval(tickLive, 1500);
     function renderUlSpans(spans){
       var wrap = $('devUlSpanList');
       if(!wrap) return;
@@ -1206,15 +1253,39 @@
     }else if(Array.isArray(data.lines)){
       lines = data.lines;
     }
+    var xcfg = {}, acfg = {};
+    if(src !== 'panel'){
+      try{
+        var crs = await Promise.all([
+          panelApi('/api/xwebd/config').catch(function(){ return {}; }),
+          src === '1' ? panelApi('/api/assistant/config').catch(function(){ return {}; }) : Promise.resolve({})
+        ]);
+        var xd = (crs[0] && crs[0].data && !crs[0].data.error) ? crs[0].data : {};
+        var ad = (crs[1] && crs[1].data && !crs[1].data.error) ? crs[1].data : {};
+        xcfg = xd; acfg = ad;
+      }catch(e){}
+    }
+    var logPath = src === '2' ? '/var/upgrade/xwebd.log' : '/var/upgrade/xiaozhi.log';
+    var dlName = src === '2' ? 'xwebd.log' : 'sair.log';
+    var lv = src === '1' ? (acfg.log_level || 'INFO') : (xcfg.log_level || 'INFO');
+    var lvOpts = ['DEBUG','INFO','WARN','ERROR'].map(function(x){
+      return '<option value="' + x + '"' + (lv === x ? ' selected' : '') + '>' + x + '</option>';
+    }).join('');
+    var dlOn = xcfg.log_download === undefined ? true : !!Number(xcfg.log_download);
+    var isPanel = src === 'panel';
     body.innerHTML =
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>日志</h2>' +
+        '<div class="card-head"><h2>设备日志</h2>' +
           '<div class="inline-actions">' +
-            '<select id="devLogSource" style="background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:7px 10px;font-size:12.5px">' +
+            '<select id="devLogSource" class="log-select">' +
               '<option value="1"' + (src === '1' ? ' selected' : '') + '>助手日志 (sair)</option>' +
               '<option value="2"' + (src === '2' ? ' selected' : '') + '>系统日志 (xwebd)</option>' +
               '<option value="panel"' + (src === 'panel' ? ' selected' : '') + '>Panel 日志</option>' +
             '</select>' +
+            (isPanel ? '' :
+              '<label class="hint nowrap log-tool">日志级别<select id="devLogLevel" class="log-select log-level-select" title="日志采集级别">' + lvOpts + '</select></label>' +
+              '<label class="hint nowrap log-tool"><input id="devLogDlOn" class="dev-switch" type="checkbox"' + (dlOn ? ' checked' : '') + '>允许下载</label>' +
+              '<a class="btn sm" id="devLogDownload" style="display:' + (dlOn ? 'inline-flex' : 'none') + '" href="' + BASE + 'panel/api/files/download?path=' + encodeURIComponent(logPath) + '" download="' + dlName + '">下载日志</a>') +
             '<button class="btn sm" id="devLogRefresh" type="button">刷新</button>' +
           '</div>' +
         '</div>' +
@@ -1223,6 +1294,27 @@
       '</div>';
     var sel = $('devLogSource');
     if(sel) sel.addEventListener('change', function(){ state.logsSource = sel.value; renderActive(); });
+    var lvSel = $('devLogLevel');
+    if(lvSel) lvSel.addEventListener('change', async function(){
+      var val = lvSel.value;
+      try{
+        var rr = src === '1'
+          ? await panelApi('/api/assistant/config', jsonOpts('PUT', { log_level: val }))
+          : await panelApi('/api/xwebd/config', jsonOpts('PUT', { log_level: val }));
+        if(!rr.ok || (rr.data && rr.data.error)) throw new Error((rr.data && rr.data.error) || ('HTTP ' + rr.status));
+        toast('日志级别已保存：' + val);
+      }catch(e){ toast('保存日志级别失败：' + e.message); }
+    });
+    var dlSw = $('devLogDlOn');
+    if(dlSw) dlSw.addEventListener('change', async function(){
+      var on = dlSw.checked;
+      try{
+        var rr = await panelApi('/api/xwebd/config', jsonOpts('PUT', { log_download: on ? 1 : 0 }));
+        if(!rr.ok || (rr.data && rr.data.error)) throw new Error((rr.data && rr.data.error) || ('HTTP ' + rr.status));
+        var dl = $('devLogDownload'); if(dl) dl.style.display = on ? 'inline-flex' : 'none';
+        toast(on ? '已开启日志下载' : '已关闭日志下载');
+      }catch(e){ dlSw.checked = !on; toast('保存日志下载开关失败：' + e.message); }
+    });
     bind('devLogRefresh', function(){ renderActive(); });
   }
 
@@ -1285,6 +1377,124 @@
     });
   }
 
+  /* ==================== 系统更新（服务端代理下载/上传） ==================== */
+  function renderUpdatePanel(){
+    var hint = $('devUpdHint'), sum = $('devUpdSummary'), list = $('devUpdList');
+    var chkBtn = $('devUpdCheck'), allBtn = $('devUpdAll'), autoEl = $('devUpdAutoAll');
+    var proxyEl = $('devUpdProxy'), netBtn = $('devUpdNetTest'), netVal = $('devUpdNet');
+    if(!hint || !list) return;
+    var cfg = state.updateConfig || { auto_all: false };
+    if(autoEl){ autoEl.checked = !!cfg.auto_all; autoEl.disabled = state.updateBusy || state.updateChecking; }
+    if(proxyEl){
+      var mode = (state.repoProxy && state.repoProxy.mode) || 'direct';
+      proxyEl.value = mode;
+      if(proxyEl.value !== mode) proxyEl.value = 'direct';
+      proxyEl.disabled = state.updateBusy || state.updateChecking;
+    }
+    if(netBtn){ netBtn.disabled = state.netTesting || state.updateBusy; netBtn.textContent = state.netTesting ? '检测中…' : '网络检测'; }
+    if(netVal) netVal.textContent = state.netTesting ? '检测中…' : (state.netResult ? 'ping ' + state.netResult : '');
+    var chk = state.updateCheck;
+    var comps = chk ? (chk.components || []) : [];
+    var needCount = comps.filter(function(c){ return c.needsUpdate; }).length;
+    if(chkBtn){ chkBtn.disabled = state.updateChecking || state.updateBusy; chkBtn.textContent = state.updateChecking ? '检测中…' : '检查更新'; }
+    if(allBtn){ allBtn.disabled = state.updateChecking || state.updateBusy || !needCount; allBtn.textContent = state.updateBusy ? '更新中…' : (needCount ? '更新全部 (' + needCount + ')' : '更新全部'); }
+    if(!chk){
+      hint.textContent = state.updateChecking ? '正在检测…' : (state.updateError ? '检测失败' : '尚未检测');
+      sum.textContent = state.updateError
+        ? ('检测失败：' + state.updateError + '（可在上方切换 GitHub 线路后重试）')
+        : '由 HA 服务端读取 GitHub 版本信息并与设备当前版本比较；GitHub 线路与插件页共用。';
+      list.innerHTML = state.updateChecking ? '<div class="dev-loading">正在服务端检查更新…</div>' :
+        '<div class="dev-banner info" style="margin:0">点击「检查更新」检测 xwebd、sair、xclock 系统组件。</div>';
+      return;
+    }
+    hint.textContent = '上次检测：' + (state.updateCheckedAt ? new Date(state.updateCheckedAt).toLocaleString() : '--') + ' · ' + (chk.proxy_prefix ? ('代理 ' + chk.proxy_prefix) : '直连 GitHub');
+    sum.innerHTML = '系统组件 ' + comps.length + ' 个 · ' + (needCount ? '<b style="color:var(--warn)">发现 ' + needCount + ' 项可更新</b>' : '<b style="color:var(--ok)">全部已是最新</b>') +
+      (state.updateError ? ' · <span style="color:var(--bad)">最近更新失败：' + esc(state.updateError) + '</span>' : '') +
+      ' · <span class="hint">xwebd 更新后设备会重启；插件更新请在插件页操作</span>';
+    list.innerHTML = '<div class="upd-list">' + comps.map(function(c){
+      var cur = c.current || (c.installed ? '未知' : '未安装');
+      var latest = c.latest || '--';
+      var status = !c.installed ? pill('未安装','muted') : (c.needsUpdate ? pill('可更新','warn') : pill('已是最新','ok'));
+      var btn = c.needsUpdate ? '<button class="btn sm primary" type="button" data-upd-one="' + esc(c.id) + '"' + (state.updateBusy || state.updateChecking ? ' disabled' : '') + '>更新</button>' : '';
+      return '<div class="upd-row"><div class="upd-name"><b>' + esc(c.name) + '</b><span class="hint">当前 ' + esc(cur) + ' → 最新 ' + esc(latest) + '</span></div>' + status + btn + '</div>';
+    }).join('') + '</div>';
+    list.querySelectorAll('[data-upd-one]').forEach(function(b){
+      b.addEventListener('click', function(){ updateSingleComponent(b.getAttribute('data-upd-one'), false); });
+    });
+  }
+
+  async function runUpdateCheck(opts){
+    opts = opts || {};
+    if(state.updateChecking || state.updateBusy) return state.updateCheck;
+    state.updateChecking = true;
+    state.updateError = '';
+    renderUpdatePanel();
+    try{
+      var r = await panelApi('/api/updates/check');
+      var d = r.data || {};
+      if(!r.ok || d.ok === false || !d.components) throw new Error(d.error || ('HTTP ' + r.status));
+      state.updateCheck = d;
+      state.updateCheckedAt = Date.now();
+      if(!opts.silent) toast(d.updates ? ('检测完成：发现 ' + d.updates + ' 项系统更新') : '检测完成：系统组件已是最新');
+      return d;
+    }catch(e){
+      state.updateError = e.message || String(e);
+      if(!opts.silent) toast('检测更新失败：' + state.updateError);
+      return null;
+    }finally{
+      state.updateChecking = false;
+      renderUpdatePanel();
+    }
+  }
+
+  async function updateSingleComponent(id, bulk){
+    if(state.updateBusy || state.updateChecking) return;
+    var chk = state.updateCheck || {};
+    var comp = (chk.components || []).filter(function(c){ return c.id === id; })[0];
+    if(!comp) return;
+    if(id === 'xwebd' && !bulk && !confirm('更新 xwebd 后设备会自动重启，确定继续？')) return;
+    state.updateBusy = true;
+    state.updateError = '';
+    renderUpdatePanel();
+    toast('正在更新 ' + comp.name + '（由 HA 服务端下载并上传）…');
+    try{
+      var r = await panelApi('/api/updates/run', jsonOpts('POST', { component: id }));
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      toast(d.message || (comp.name + ' 更新完成'));
+      if(id === 'xwebd'){
+        state.updateBusy = false;
+        renderUpdatePanel();
+        toast('xwebd 已替换，设备正在重启，请稍候刷新');
+        return;
+      }
+      await runUpdateCheck({ silent: true });
+    }catch(e){
+      state.updateError = e.message || String(e);
+      toast('更新失败：' + state.updateError);
+    }finally{
+      state.updateBusy = false;
+      renderUpdatePanel();
+    }
+  }
+
+  async function updateAllComponents(){
+    if(state.updateBusy || state.updateChecking) return;
+    var chk = state.updateCheck;
+    if(!chk) return;
+    var comps = (chk.components || []).filter(function(c){ return c.needsUpdate; });
+    if(!comps.length){ toast('系统组件已是最新'); return; }
+    var hasXwebd = comps.some(function(c){ return c.id === 'xwebd'; });
+    if(hasXwebd && !confirm('本次更新包含 xwebd，完成后设备会自动重启，确定继续？')) return;
+    var order = { sair: 1, xclock: 2, xwebd: 3 };
+    comps.sort(function(a, b){ return (order[a.id] || 9) - (order[b.id] || 9); });
+    for(var i = 0; i < comps.length; i++){
+      if(comps[i].id === 'xwebd') await updateSingleComponent('xwebd', true);
+      else await updateSingleComponent(comps[i].id, true);
+      if(state.updateError) break;
+    }
+  }
+
   /* ==================== 系统与服务 ==================== */
   async function renderSystem(){
     var rs = await Promise.all([
@@ -1292,13 +1502,28 @@
       panelApi('/api/xwebd/config'),
       panelApi('/api/xwebd/diag'),
       panelApi('/api/services'),
-      panelApi('/api/assistant/env')
+      panelApi('/api/assistant/env'),
+      panelApi('/api/updates/config').catch(function(){ return {}; }),
+      panelApi('/api/plugins/repo/settings').catch(function(){ return {}; })
     ]);
     var ver = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var xcfg = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
     var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
     var svcs = (rs[3].data && !rs[3].data.error) ? rs[3].data : {};
     var aenv = (rs[4].data && !rs[4].data.error) ? rs[4].data : {};
+    var ucfg = (rs[5] && rs[5].data && !rs[5].data.error) ? rs[5].data : {};
+    var rset = (rs[6] && rs[6].data && !rs[6].data.error) ? rs[6].data : {};
+    state.updateConfig = { auto_all: !!ucfg.auto_all, plugins: ucfg.plugins || {} };
+    state.repoProxy = {
+      mode: rset.mode || 'direct',
+      custom: rset.custom || '',
+      presets: (rset.presets && rset.presets.length) ? rset.presets : [
+        { id: 'direct', name: 'GitHub 直连', prefix: '' },
+        { id: 'ghproxy', name: 'ghproxy.net', prefix: 'https://ghproxy.net/' },
+        { id: 'ghproxy_com', name: 'gh-proxy.com', prefix: 'https://gh-proxy.com/' },
+        { id: 'ghfast', name: 'ghfast.top', prefix: 'https://ghfast.top/' }
+      ]
+    };
     var diagHtml = (diag.items || []).map(function(it){
       return '<li><span>' + esc(it.name) + '</span><b class="' + (it.ok ? 'ok' : 'bad') + '">' + esc(it.message || '') + '</b></li>';
     }).join('');
@@ -1342,6 +1567,9 @@
     var srvHtml = srvItems.map(function(x){
       return '<div class="dev-stat"><div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div></div>';
     }).join('');
+    var proxyOpts = state.repoProxy.presets.map(function(p){
+      return '<option value="' + esc(p.id) + '"' + (p.id === state.repoProxy.mode ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+    }).join('') + (state.repoProxy.mode === 'custom' ? '<option value="custom" selected>自定义代理</option>' : '');
     sectionBody().innerHTML =
       '<div class="dev-two even">' +
         '<div class="card dev-card">' +
@@ -1367,12 +1595,29 @@
         '</div>' +
       '</div>' +
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>设备维护</h2><span class="hint">危险操作需要确认</span></div>' +
+        '<div class="card-head"><h2>系统更新</h2><div class="inline-actions">' +
+          '<span class="hint" id="devUpdHint">尚未检测</span>' +
+          '<select id="devUpdProxy" class="log-select" title="GitHub 下载线路（插件页共用）">' + proxyOpts + '</select>' +
+          '<button class="btn sm ghost" id="devUpdNetTest" type="button">网络检测</button>' +
+          '<span class="hint nowrap" id="devUpdNet"></span>' +
+          '<button class="btn sm primary" id="devUpdCheck" type="button">检查更新</button>' +
+          '<button class="btn sm primary" id="devUpdAll" type="button" disabled>更新全部</button>' +
+        '</div></div>' +
+        '<div class="inline-actions" style="margin-bottom:10px">' +
+          '<label class="cfg-switch-line" style="width:auto;min-width:220px"><span>自动检测并更新总开关</span><input id="devUpdAutoAll" class="dev-switch" type="checkbox"></label>' +
+          '<span class="hint" id="devUpdSummary"></span>' +
+        '</div>' +
+        '<div id="devUpdList"></div>' +
+      '</div>' +
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>设备维护</h2><span class="hint">危险操作需要确认 · 系统修复不会清除个人数据</span></div>' +
         '<div class="inline-actions">' +
+          '<button class="btn sm primary" id="devSysRepair" type="button">系统修复</button>' +
           '<button class="btn sm" id="devSysCleanup" type="button">清理垃圾文件</button>' +
           '<button class="btn sm danger" id="devSysReboot" type="button">重启设备</button>' +
           '<button class="btn sm danger" id="devSysPoweroff" type="button">关机</button>' +
         '</div>' +
+        '<div class="hint" id="devRepairHint" style="margin-top:10px">系统修复会检查授权文件、DUI 兼容补丁、启动项与运行权限，不清除个人数据。灯光控制请在插件页「灯控管理」中设置。</div>' +
       '</div>' +
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>HA 服务端 · 性能与缓存</h2><span class="hint">由 Home Assistant 承担轮询缓存、预览缓存、电量记录、MCP 与微聊服务，减少智伴负担</span></div>' +
@@ -1382,6 +1627,61 @@
           '<button class="btn sm ghost" id="devSrvClearCache" type="button">清理预览缓存</button>' +
         '</div>' +
       '</div>';
+    renderUpdatePanel();
+    bind('devUpdCheck', function(){ runUpdateCheck({ silent: false }); });
+    bind('devUpdAll', updateAllComponents);
+    bind('devUpdNetTest', async function(){
+      if(state.netTesting) return;
+      var sel = $('devUpdProxy');
+      var mode = sel ? sel.value : ((state.repoProxy && state.repoProxy.mode) || 'direct');
+      var hostMap = { direct: 'github.com', ghproxy: 'ghproxy.net', ghproxy_com: 'gh-proxy.com', ghfast: 'ghfast.top' };
+      var host = hostMap[mode] || 'github.com';
+      state.netTesting = true; state.netResult = '';
+      renderUpdatePanel();
+      try{
+        var nr = await panelApi('/api/network/test?host=' + encodeURIComponent(host));
+        var nd = (nr.data && !nr.data.error) ? nr.data : {};
+        if(nd.reachable){ state.netResult = nd.ms + ' ms'; toast('网络正常：' + host + ' ping ' + nd.ms + ' ms'); }
+        else { state.netResult = '超时/不可达'; toast('网络检测失败：' + host + ' 不可达'); }
+      }catch(e){ state.netResult = '检测失败'; toast('网络检测失败：' + e.message); }
+      finally{ state.netTesting = false; renderUpdatePanel(); }
+    });
+    (function(){
+      var sel = $('devUpdProxy'); if(!sel) return;
+      sel.addEventListener('change', async function(){
+        var mode = sel.value;
+        try{
+          var sr = await panelApi('/api/plugins/repo/settings', jsonOpts('POST', {
+            mode: mode, custom: (state.repoProxy && state.repoProxy.custom) || ''
+          }));
+          if(!sr.ok || (sr.data && sr.data.error)) throw new Error((sr.data && sr.data.error) || '保存失败');
+          state.repoProxy.mode = (sr.data && sr.data.mode) || mode;
+          state.repoProxy.custom = (sr.data && sr.data.custom) || '';
+          state.repoCache = null;
+          state.updateCheck = null;
+          state.netResult = '';
+          toast('GitHub 线路已保存：' + ((sr.data && sr.data.proxy_prefix) || '直连 GitHub'));
+          renderUpdatePanel();
+          runUpdateCheck({ silent: true });
+        }catch(e){
+          toast('保存 GitHub 线路失败：' + e.message);
+          renderUpdatePanel();
+        }
+      });
+    })();
+    bind('devUpdAutoAll', async function(){
+      var el = $('devUpdAutoAll'), on = el.checked;
+      try{
+        var r = await panelApi('/api/updates/config', jsonOpts('PUT', { auto_all: on }));
+        if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+        state.updateConfig = { auto_all: !!(r.data && r.data.auto_all), plugins: (r.data && r.data.plugins) || {} };
+        toast(on ? '已开启自动检测并更新（插件还需在插件页单独开启）' : '已关闭自动检测并更新总开关');
+      }catch(e){
+        el.checked = !on;
+        toast('保存自动更新开关失败：' + e.message);
+      }
+      renderUpdatePanel();
+    });
     bind('devXwebdSave', async function(){
       var btn = $('devXwebdSave');
       var payload = { log_level: $('devXwebdLog').value, upload_max_mb: Number($('devXwebdUpload').value) || 10 };
@@ -1404,6 +1704,21 @@
         if(r.ok && r.data && !r.data.error){ toast((on ? '已开启 ' : '已关闭 ') + keyName); renderActive(); }
         else { sw.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
       });
+    });
+    bind('devSysRepair', async function(){
+      if(!confirm('确定执行系统修复？将检查授权文件、DUI 兼容补丁、启动项与运行权限，不会清除个人数据。')) return;
+      var btn = $('devSysRepair'); busyBtn(btn, true, '修复中…');
+      try{
+        var r = await panelApi('/api/system/repair', jsonOpts('POST', {}));
+        var d = (r && r.data) || {};
+        if(!r.ok || d.error || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+        var msg = d.message || '系统修复完成';
+        toast(msg);
+        var h = $('devRepairHint'); if(h) h.textContent = msg;
+      }catch(e){
+        var h2 = $('devRepairHint'); if(h2) h2.textContent = '修复失败：' + e.message;
+        toast('系统修复失败：' + e.message);
+      }finally{ busyBtn(btn, false, '系统修复'); }
     });
     bind('devSysCleanup', async function(){
       if(!confirm('确定清理设备垃圾文件？不会删除 sair、xwebd、test.sh 等核心文件。')) return;
