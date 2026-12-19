@@ -43,6 +43,8 @@
   var wxLastSig = '';
   var wxBusy = false;
   var wxErrorShown = false;
+  var historySamples = [];
+  var historyFetchAt = 0;
 
   var STATE_NAMES = {normal:'待机', clock:'时钟显示中', screen_off:'息屏', offline:'离线'};
 
@@ -71,6 +73,7 @@
     }
     if(name === 'overview'){
       if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
+      fetchHistory(true);
     }else if(DEVICE_TABS.indexOf(name) >= 0){
       if(window.XZDevice && window.XZDevice.activate) window.XZDevice.activate(name);
     }else if(name === 'wechat'){
@@ -102,6 +105,104 @@
       var r = await api('panel/api/plugins');
       var d = (r && r.data) || {};
       if(d && !d.error) applyPluginTabs((d.plugins || []).map(function(p){ return p.name; }));
+    }catch(e){}
+  }
+
+  function fmtUptimeBrief(s){
+    s = Math.max(0, Number(s || 0));
+    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if(d > 0) return d + '天 ' + h + '小时';
+    if(h > 0) return h + '小时 ' + m + '分';
+    return m + '分钟';
+  }
+  function renderServerStatus(){
+    var grid = $('srvGrid');
+    if(!grid || !hub) return;
+    var srv = hub.server || {};
+    var met = hub.metrics || {};
+    var mq = hub.mqtt || {};
+    var lc = srv.lanchat || {};
+    var hits = Number(met.preview_hits || 0), misses = Number(met.preview_misses || 0);
+    var hitRate = (hits + misses) > 0 ? Math.round(hits * 100 / (hits + misses)) + '%' : '--';
+    var mqTxt = mq.enabled ? (mq.connected ? '已连接' : (mq.error ? '连接失败' : '连接中')) : '未启用';
+    var mqCls = mq.enabled ? (mq.connected ? 'ok' : 'warn') : '';
+    var lat = Number(met.last_latency_ms);
+    var items = [
+      ['MCP 服务端', ':' + (srv.mcp_port || 8095) + ' · ' + (srv.mcp_tools || 0) + ' 个工具', 'ok'],
+      ['局域网微聊中心', (lc.messages != null ? lc.messages : '--') + ' 条消息 · :' + (srv.mcp_port || 8095), 'ok'],
+      ['设备轮询缓存', (srv.poll_sec != null ? srv.poll_sec : '--') + ' 秒/次 · 最近 ' + (lat >= 0 ? lat + ' ms' : '--'), lat >= 0 && lat < 800 ? 'ok' : 'warn'],
+      ['预览图片缓存', (srv.preview_cache != null ? srv.preview_cache : '--') + ' 张 · 命中率 ' + hitRate, ''],
+      ['HA 数据桥接', (hub.ha_bridge ? '已启用' : '未配置') + ' · MQTT ' + mqTxt, hub.ha_bridge ? mqCls : (mqCls || 'warn')],
+      ['历史记录', (srv.history_samples || 0) + ' / ' + (srv.history_max || 0) + ' 条 · 每 ' + (srv.history_sample_sec || 60) + ' 秒', ''],
+      ['设备请求统计', (met.polls || 0) + ' 次轮询 · ' + (met.errors || 0) + ' 次失败', Number(met.errors || 0) ? 'warn' : 'ok'],
+      ['最近同步', hub.last_update ? new Date(hub.last_update * 1000).toLocaleTimeString() : '--', hub.online ? 'ok' : 'bad']
+    ];
+    grid.innerHTML = items.map(function(it){
+      return '<div class="srv-item"><span class="k">' + esc(it[0]) + '</span><span class="v ' + (it[2] || '') + '">' + esc(it[1]) + '</span></div>';
+    }).join('');
+    var up = $('srvUptime');
+    if(up) up.textContent = '服务已运行 ' + fmtUptimeBrief(srv.uptime_s);
+  }
+  function renderBatteryChart(){
+    var box = $('battChart');
+    var hint = $('histHint');
+    if(!box) return;
+    var pts = (historySamples || []).filter(function(p){
+      return p && p.pct != null && isFinite(Number(p.pct));
+    });
+    if(!pts.length){
+      if(hint) hint.textContent = '服务端 24 小时记录';
+      box.innerHTML = '<div class="chart-empty"><b>--</b><span>暂无历史电量样本，服务端会每分钟自动记录一次</span></div>';
+      return;
+    }
+    var W = 520, H = 176, padL = 34, padR = 14, padT = 15, padB = 26;
+    var minT = pts[0].t, maxT = pts[pts.length - 1].t;
+    if(maxT - minT < 120) maxT = minT + 120;
+    var span = maxT - minT;
+    function xOf(t){ return padL + (t - minT) / span * (W - padL - padR); }
+    function yOf(v){ return padT + (100 - Math.max(0, Math.min(100, Number(v)))) / 100 * (H - padT - padB); }
+    var line = pts.map(function(p, i){
+      return (i ? 'L' : 'M') + xOf(p.t).toFixed(1) + ' ' + yOf(p.pct).toFixed(1);
+    }).join(' ');
+    var area = line + ' L' + xOf(pts[pts.length - 1].t).toFixed(1) + ' ' + (H - padB) + ' L' + xOf(pts[0].t).toFixed(1) + ' ' + (H - padB) + ' Z';
+    var grid = [0, 25, 50, 75, 100].map(function(v){
+      var y = yOf(v).toFixed(1);
+      return '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="rgba(143,166,196,.16)" stroke-width="1"/>' +
+        '<text x="' + (padL - 7) + '" y="' + (Number(y) + 3.5) + '" text-anchor="end" font-size="10" fill="var(--dim)">' + v + '%</text>';
+    }).join('');
+    var chargeDots = pts.map(function(p){
+      if(!p.charging) return '';
+      return '<circle cx="' + xOf(p.t).toFixed(1) + '" cy="' + yOf(p.pct).toFixed(1) + '" r="2.6" fill="#fbbf24" stroke="#0b1322" stroke-width="1"/>';
+    }).join('');
+    var last = pts[pts.length - 1];
+    var first = pts[0];
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="电量趋势图">' +
+      '<defs><linearGradient id="battAreaGrad" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="#5ad6ff" stop-opacity=".32"/><stop offset="100%" stop-color="#5ad6ff" stop-opacity="0"/>' +
+      '</linearGradient></defs>' + grid +
+      '<path d="' + area + '" fill="url(#battAreaGrad)"/>' +
+      '<path d="' + line + '" fill="none" stroke="#5ad6ff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      chargeDots +
+      '<circle cx="' + xOf(last.t).toFixed(1) + '" cy="' + yOf(last.pct).toFixed(1) + '" r="4" fill="#5ad6ff" stroke="#07101d" stroke-width="2"/>' +
+      '<text x="' + padL + '" y="' + (H - 8) + '" font-size="10" fill="var(--dim)">' + new Date(minT * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) + '</text>' +
+      '<text x="' + (W - padR) + '" y="' + (H - 8) + '" text-anchor="end" font-size="10" fill="var(--dim)">' + new Date(maxT * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) + '</text>' +
+      '</svg>' +
+      '<div class="chart-legend"><span>起点 <b>' + Math.round(Number(first.pct)) + '%</b></span>' +
+      '<span>最低 <b>' + Math.round(Math.min.apply(null, pts.map(function(p){ return Number(p.pct); }))) + '%</b></span>' +
+      '<span>最高 <b>' + Math.round(Math.max.apply(null, pts.map(function(p){ return Number(p.pct); }))) + '%</b></span>' +
+      '<span>最新 <b>' + Math.round(Number(last.pct)) + '%</b>' + (last.charging ? ' · 充电中' : '') + '</span></div>';
+    box.innerHTML = svg;
+    if(hint) hint.textContent = '共 ' + pts.length + ' 条样本 · 黄色点为充电中';
+  }
+  async function fetchHistory(force){
+    if(!force && Date.now() - historyFetchAt < 30000) return;
+    historyFetchAt = Date.now();
+    try{
+      var r = await api('api/history?hours=24');
+      if(r && r.ok && r.data && r.data.ok){
+        historySamples = r.data.samples || [];
+        renderBatteryChart();
+      }
     }catch(e){}
   }
 
@@ -180,6 +281,9 @@
       var panelOpen = $('btnPanelOpen');
       if(panelOpen) panelOpen.href = BASE + 'panel/';
     }
+
+    renderServerStatus();
+    if(activeTab === 'overview') fetchHistory(false);
 
     if(online && !cfgDirty){
       var src = (dev.voice_end_sec != null) ? dev : (hub.styles || {});
@@ -687,6 +791,31 @@
   $('btnShow').addEventListener('click', showNow);
   $('btnGoClock').addEventListener('click', function(){ switchTab('clock'); });
   $('btnGoWechat').addEventListener('click', function(){ switchTab('wechat'); });
+  if($('btnHubRefresh')) $('btnHubRefresh').addEventListener('click', async function(){
+    var btn = this;
+    btn.disabled = true; btn.textContent = '同步中…';
+    try{
+      var r = await api('api/refresh', {method:'POST'});
+      if(!r.ok || (r.data && r.data.ok === false)) throw new Error((r.data && r.data.error) || '同步失败');
+      hub = r.data;
+      renderHub();
+      await fetchHistory(true);
+      if(window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
+      toast('设备状态已同步到服务端缓存');
+    }catch(e){ toast('同步失败：' + e.message); }
+    finally{ btn.disabled = false; btn.textContent = '立即同步设备'; }
+  });
+  if($('btnPreviewClear')) $('btnPreviewClear').addEventListener('click', async function(){
+    var btn = this;
+    btn.disabled = true;
+    try{
+      var r = await api('api/hub/cache/clear', {method:'POST'});
+      if(!r.ok || !r.data || !r.data.ok) throw new Error((r.data && r.data.error) || '清理失败');
+      toast('已清理 ' + (r.data.cleared || 0) + ' 个预览缓存');
+      await fetchHub();
+    }catch(e){ toast('清理失败：' + e.message); }
+    finally{ btn.disabled = false; }
+  });
   /* ---------- 定时刷新 ---------- */
   setInterval(fetchHub, 3000);
   setInterval(function(){

@@ -63,6 +63,12 @@ def _load_locked():
         DEDUPE.clear()
 
 
+def stats():
+    with LOCK:
+        _load_locked()
+        return {"messages": len(MESSAGES), "next_id": NEXT_ID}
+
+
 def _save_locked():
     try:
         _ensure_dirs()

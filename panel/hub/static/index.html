@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -125,6 +125,20 @@
           </ul>
           <div class="error-line" id="infoError"></div>
         </div>
+      </div>
+    </div>
+    <div class="overview-grid2">
+      <div class="card hub-card">
+        <div class="card-head"><h3>HA 服务器中枢</h3><span class="pill ok" id="srvUptime">--</span></div>
+        <div class="srv-grid" id="srvGrid"><div class="dev-loading">读取服务状态…</div></div>
+        <div class="inline-actions" style="margin-top:10px">
+          <button class="btn sm" id="btnHubRefresh" type="button">立即同步设备</button>
+          <button class="btn sm ghost" id="btnPreviewClear" type="button">清理预览缓存</button>
+        </div>
+      </div>
+      <div class="card history-card">
+        <div class="card-head"><h3>电量趋势</h3><span class="hint" id="histHint">服务端 24 小时记录</span></div>
+        <div class="chart-box" id="battChart"><div class="dev-loading">加载趋势…</div></div>
       </div>
     </div>
     <div id="overviewDeviceStatus"><div class="dev-loading">正在加载设备运行状态…</div></div>
@@ -282,7 +296,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=28"></script>
-<script src="app.js?v=18"></script>
+<script src="device.js?v=29"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

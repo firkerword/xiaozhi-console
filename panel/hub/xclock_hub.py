@@ -97,17 +97,100 @@ TOPIC_ST_CLOCK_ACTIVE = MQTT_PREFIX + "/state/clock_active"
 TOPIC_ST_STATE = MQTT_PREFIX + "/state/state"
 TOPIC_ST_ENABLED = MQTT_PREFIX + "/state/enabled"
 
+START_TIME = time.time()
+STYLES_TTL = 120.0
+PREVIEW_TTL = 86400.0
+HISTORY_MAX = 1440
+HISTORY_SAMPLE_SEC = 60
+HISTORY_DIR = "/data" if os.path.isdir("/data") else os.path.dirname(os.path.abspath(__file__))
+HISTORY_PATH = os.path.join(HISTORY_DIR, "xclock_history.json")
+HISTORY = []
+HISTORY_LOCK = threading.Lock()
+_PREVIEW_CACHE = {}
+MQTT_LAST_STATE = None
+MQTT_LAST_PUB = 0.0
+
 STATE_LOCK = threading.Lock()
 STATE = {
     "online": False,
     "device": {},
     "styles": {},
+    "styles_ts": 0.0,
     "last_update": 0,
     "error": None,
+    "dashboard": {},
+    "dashboard_sig": "",
+    "dashboard_pushed": 0.0,
+    "metrics": {
+        "polls": 0,
+        "errors": 0,
+        "last_latency_ms": -1,
+        "styles_refresh": 0,
+        "preview_hits": 0,
+        "preview_misses": 0,
+        "device_posts": 0,
+    },
 }
 MQTT_STATUS = {"enabled": False, "connected": False, "error": None}
 MQTT_CLIENT = None
 MQTT_DISCOVERY_SENT_FOR = ""
+
+
+def _load_history():
+    try:
+        with open(HISTORY_PATH, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        samples = obj.get("samples") if isinstance(obj, dict) else []
+        if isinstance(samples, list):
+            cleaned = []
+            for s in samples:
+                if isinstance(s, dict) and isinstance(s.get("t"), (int, float)):
+                    cleaned.append({
+                        "t": int(s["t"]),
+                        "pct": s.get("pct"),
+                        "charging": 1 if s.get("charging") else 0,
+                        "wifi": 1 if s.get("wifi") else 0,
+                        "state": str(s.get("state") or ""),
+                        "style": str(s.get("style") or ""),
+                    })
+            cleaned.sort(key=lambda x: x["t"])
+            HISTORY[:] = cleaned[-HISTORY_MAX:]
+    except Exception:
+        pass
+
+
+def _save_history():
+    try:
+        os.makedirs(os.path.dirname(HISTORY_PATH) or ".", exist_ok=True)
+        tmp = HISTORY_PATH + ".tmp"
+        with HISTORY_LOCK:
+            data = {"updated": int(time.time()), "samples": list(HISTORY)}
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, HISTORY_PATH)
+    except Exception:
+        pass
+
+
+def record_history(status, now):
+    with HISTORY_LOCK:
+        last_t = HISTORY[-1]["t"] if HISTORY else 0
+        if now - last_t < HISTORY_SAMPLE_SEC:
+            return
+        HISTORY.append({
+            "t": int(now),
+            "pct": status.get("pct"),
+            "charging": 1 if status.get("charging") else 0,
+            "wifi": 1 if status.get("wifi") else 0,
+            "state": str(status.get("state") or ""),
+            "style": str(status.get("style") or ""),
+        })
+        if len(HISTORY) > HISTORY_MAX:
+            del HISTORY[:len(HISTORY) - HISTORY_MAX]
+    _save_history()
+
+
+_load_history()
 
 
 def log(msg):
@@ -399,8 +482,17 @@ def refresh_dashboard(force=False):
     payload = build_dashboard_payload()
     if not payload:
         return False
+    sig = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    now = time.time()
+    with STATE_LOCK:
+        if not force and sig == STATE.get("dashboard_sig") and now - STATE.get("dashboard_pushed", 0) < 300:
+            return True
     try:
         device_call("POST", "/api/dashboard", payload, timeout=4.0)
+        with STATE_LOCK:
+            STATE["dashboard_sig"] = sig
+            STATE["dashboard_pushed"] = now
+            STATE["metrics"]["device_posts"] = STATE["metrics"].get("device_posts", 0) + 1
         return True
     except Exception:
         return False
@@ -514,30 +606,53 @@ def auto_discover_if_needed(force=False):
     return found
 
 
-def poll_once(fetch_styles=True):
+def poll_once(fetch_styles=True, force_styles=False):
     global MQTT_DISCOVERY_SENT_FOR
+    t0 = time.time()
+    now = time.time()
+    with STATE_LOCK:
+        STATE["metrics"]["polls"] = STATE["metrics"].get("polls", 0) + 1
+        need_styles = bool(fetch_styles) and (
+            force_styles or not STATE.get("styles") or
+            now - STATE.get("styles_ts", 0) >= STYLES_TTL)
     try:
         status = device_call("GET", "/api/status", timeout=3.0)
-        styles = device_call("GET", "/api/styles", timeout=3.0) if fetch_styles else None
-        with STATE_LOCK:
-            STATE["online"] = True
-            STATE["device"] = status
-            if styles:
-                STATE["styles"] = styles
-            STATE["last_update"] = time.time()
-            STATE["error"] = None
-        if styles and MQTT_STATUS.get("connected"):
-            ids = ",".join([s.get("id", "") for s in styles.get("styles", [])])
-            if ids != MQTT_DISCOVERY_SENT_FOR:
-                publish_mqtt_discovery()
+        latency_ms = int((time.time() - t0) * 1000)
     except Exception as e:
         with STATE_LOCK:
             STATE["online"] = False
             STATE["error"] = str(e)
             STATE["last_update"] = time.time()
+            STATE["metrics"]["errors"] = STATE["metrics"].get("errors", 0) + 1
+            STATE["metrics"]["last_latency_ms"] = int((time.time() - t0) * 1000)
+        return
+    styles = None
+    if need_styles:
+        try:
+            styles = device_call("GET", "/api/styles", timeout=3.0)
+            with STATE_LOCK:
+                STATE["metrics"]["styles_refresh"] = STATE["metrics"].get("styles_refresh", 0) + 1
+        except Exception:
+            styles = None
+    now = time.time()
+    with STATE_LOCK:
+        STATE["online"] = True
+        STATE["device"] = status
+        if styles:
+            STATE["styles"] = styles
+            STATE["styles_ts"] = now
+        STATE["last_update"] = now
+        STATE["error"] = None
+        STATE["metrics"]["last_latency_ms"] = latency_ms
+    record_history(status, now)
+    if styles and MQTT_STATUS.get("connected"):
+        ids = ",".join([s.get("id", "") for s in styles.get("styles", [])])
+        if ids != MQTT_DISCOVERY_SENT_FOR:
+            publish_mqtt_discovery()
 
 
 def snapshot():
+    now = time.time()
     with STATE_LOCK:
         data = {
             "ok": True,
@@ -546,7 +661,31 @@ def snapshot():
             "styles": dict(STATE["styles"]),
             "last_update": STATE["last_update"],
             "error": STATE["error"],
+            "metrics": dict(STATE.get("metrics", {})),
+            "styles_ts": STATE.get("styles_ts", 0),
+            "dashboard_pushed": STATE.get("dashboard_pushed", 0),
         }
+    with HISTORY_LOCK:
+        hist_count = len(HISTORY)
+    lc_stats = {}
+    try:
+        lc_stats = lanchat.stats()
+    except Exception:
+        lc_stats = {}
+    data["server"] = {
+        "uptime_s": int(now - START_TIME),
+        "poll_sec": POLL_SEC,
+        "mcp_port": MCP_PORT,
+        "wxbridge_port": WX_PORT,
+        "mcp_tools": len(MCP_TOOLS),
+        "lanchat": lc_stats,
+        "history_samples": hist_count,
+        "history_max": HISTORY_MAX,
+        "history_sample_sec": HISTORY_SAMPLE_SEC,
+        "preview_cache": len(_PREVIEW_CACHE),
+        "preview_ttl": int(PREVIEW_TTL),
+        "styles_ttl": int(STYLES_TTL),
+    }
     data["mqtt"] = dict(MQTT_STATUS)
     data["xclock_url"] = XCLOCK_URL
     data["wx_url"] = wx_base_url()
@@ -690,6 +829,8 @@ def on_mqtt_connect(client, userdata, flags, rc, properties=None):
         return
     MQTT_STATUS["connected"] = True
     MQTT_STATUS["error"] = None
+    global MQTT_LAST_STATE
+    MQTT_LAST_STATE = None
     log("MQTT connected")
     client.publish(TOPIC_HUB, "online", retain=True)
     client.subscribe(TOPIC_CMD_STYLE)
@@ -721,7 +862,7 @@ def mqtt_handle_style(style_id):
     try:
         device_call("POST", "/api/style", {"style": style_id}, timeout=5.0)
         log("MQTT style -> %s" % style_id)
-        poll_once(fetch_styles=True)
+        poll_once(fetch_styles=True, force_styles=True)
         publish_mqtt_state()
     except Exception as e:
         log("MQTT style failed: %s" % e)
@@ -740,6 +881,7 @@ def mqtt_handle_show():
 
 
 def publish_mqtt_state():
+    global MQTT_LAST_STATE, MQTT_LAST_PUB
     client = MQTT_CLIENT
     if not client or not MQTT_STATUS.get("connected"):
         return
@@ -747,16 +889,26 @@ def publish_mqtt_state():
         online = STATE["online"]
         dev = dict(STATE["device"])
     on_off = lambda v: "ON" if v else "OFF"
+    vals = (online, str(dev.get("style", "")), str(dev.get("style_name", "")),
+            str(dev.get("pct", 0) if online else 0), on_off(dev.get("charging", 0)),
+            on_off(dev.get("wifi", 0)), on_off(dev.get("clock_active", 0)),
+            str(dev.get("state", "offline")) if online else "offline",
+            on_off(dev.get("enabled", 0)))
+    now = time.time()
+    if vals == MQTT_LAST_STATE and now - MQTT_LAST_PUB < 300:
+        return
     try:
         client.publish(TOPIC_ST_ONLINE, on_off(online), retain=True)
-        client.publish(TOPIC_ST_STYLE, str(dev.get("style", "")), retain=True)
-        client.publish(TOPIC_ST_STYLE_NAME, str(dev.get("style_name", "")), retain=True)
-        client.publish(TOPIC_ST_PCT, str(dev.get("pct", 0) if online else 0), retain=True)
-        client.publish(TOPIC_ST_CHARGING, on_off(dev.get("charging", 0)), retain=True)
-        client.publish(TOPIC_ST_WIFI, on_off(dev.get("wifi", 0)), retain=True)
-        client.publish(TOPIC_ST_CLOCK_ACTIVE, on_off(dev.get("clock_active", 0)), retain=True)
-        client.publish(TOPIC_ST_STATE, str(dev.get("state", "offline")) if online else "offline", retain=True)
-        client.publish(TOPIC_ST_ENABLED, on_off(dev.get("enabled", 0)), retain=True)
+        client.publish(TOPIC_ST_STYLE, vals[1], retain=True)
+        client.publish(TOPIC_ST_STYLE_NAME, vals[2], retain=True)
+        client.publish(TOPIC_ST_PCT, vals[3], retain=True)
+        client.publish(TOPIC_ST_CHARGING, vals[4], retain=True)
+        client.publish(TOPIC_ST_WIFI, vals[5], retain=True)
+        client.publish(TOPIC_ST_CLOCK_ACTIVE, vals[6], retain=True)
+        client.publish(TOPIC_ST_STATE, vals[7], retain=True)
+        client.publish(TOPIC_ST_ENABLED, vals[8], retain=True)
+        MQTT_LAST_STATE = vals
+        MQTT_LAST_PUB = now
     except Exception as e:
         MQTT_STATUS["error"] = str(e)
 
@@ -801,13 +953,13 @@ def poll_loop():
     while True:
         poll_once(fetch_styles=True)
         publish_mqtt_state()
-        if HA_API_BASE and HA_AUTH and time.time() - last_dash >= 20:
+        if HA_API_BASE and HA_AUTH and time.time() - last_dash >= 60:
             last_dash = time.time()
             refresh_dashboard()
         if AUTO_DISCOVER and not STATE.get("online") and time.time() - last_scan >= 30:
             last_scan = time.time()
             if auto_discover_if_needed(force=False):
-                poll_once(fetch_styles=True)
+                poll_once(fetch_styles=True, force_styles=True)
                 publish_mqtt_state()
                 refresh_dashboard()
         time.sleep(POLL_SEC)
@@ -949,7 +1101,8 @@ class HubHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if not (extra_headers and any(k.lower() == "cache-control" for k in extra_headers)):
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
@@ -1009,7 +1162,7 @@ class HubHandler(BaseHTTPRequestHandler):
             found = scan_xclock_subnet()
             if found:
                 apply_device_host(found[0]["ip"])
-                poll_once(fetch_styles=True)
+                poll_once(fetch_styles=True, force_styles=True)
                 publish_mqtt_state()
             self._json(200, {"ok": True, "devices": found, "xclock_url": XCLOCK_URL,
                              "device_host": urlparse(XCLOCK_URL).hostname or ""})
@@ -1022,27 +1175,68 @@ class HubHandler(BaseHTTPRequestHandler):
                 self._json(502, {"ok": False, "online": False, "error": str(e)})
             return
         if path == "/api/styles":
+            with STATE_LOCK:
+                cached = dict(STATE["styles"])
+                age = time.time() - STATE.get("styles_ts", 0)
+            if cached and age < STYLES_TTL:
+                self._json(200, cached)
+                return
             try:
                 data = device_call("GET", "/api/styles", timeout=3.0)
+                with STATE_LOCK:
+                    STATE["styles"] = data
+                    STATE["styles_ts"] = time.time()
+                    STATE["metrics"]["styles_refresh"] = STATE["metrics"].get("styles_refresh", 0) + 1
                 self._json(200, data)
             except Exception as e:
-                with STATE_LOCK:
-                    cached = dict(STATE["styles"])
                 if cached:
                     self._json(200, cached)
                 else:
                     self._json(502, {"ok": False, "error": str(e)})
+            return
+        if path == "/api/history":
+            qs = parse_qs(parsed.query)
+            try:
+                hours = float((qs.get("hours") or ["24"])[0])
+            except Exception:
+                hours = 24.0
+            hours = max(0.1, min(hours, 48.0))
+            cutoff = time.time() - hours * 3600.0
+            with HISTORY_LOCK:
+                samples = [dict(x) for x in HISTORY if x.get("t", 0) >= cutoff]
+            self._json(200, {
+                "ok": True,
+                "samples": samples,
+                "sample_sec": HISTORY_SAMPLE_SEC,
+                "max": HISTORY_MAX,
+                "hours": hours,
+            })
             return
         if path.startswith("/previews/"):
             name = path[len("/previews/"):]
             if not name or "/" in name or "\\" in name or ".." in name:
                 self._json(400, {"ok": False, "error": "bad name"})
                 return
+            now = time.time()
+            entry = _PREVIEW_CACHE.get(name)
+            if entry and now - entry[0] < PREVIEW_TTL:
+                with STATE_LOCK:
+                    STATE["metrics"]["preview_hits"] = STATE["metrics"].get("preview_hits", 0) + 1
+                self._send(200, entry[1], entry[2], {"Cache-Control": "public, max-age=3600"})
+                return
+            with STATE_LOCK:
+                STATE["metrics"]["preview_misses"] = STATE["metrics"].get("preview_misses", 0) + 1
             try:
                 _, ctype, body = device_call("GET", "/previews/" + name, timeout=4.0, raw=True)
-                self._send(200, ctype, body)
+                _PREVIEW_CACHE[name] = (now, ctype, body)
+                self._send(200, ctype, body, {"Cache-Control": "public, max-age=3600"})
             except Exception as e:
-                self._json(502, {"ok": False, "error": str(e)})
+                if entry:
+                    with STATE_LOCK:
+                        STATE["metrics"]["preview_hits"] = STATE["metrics"].get("preview_hits", 0) + 1
+                    self._send(200, entry[1], entry[2], {"Cache-Control": "public, max-age=300"})
+                else:
+                    self._json(502, {"ok": False, "error": str(e)})
             return
         if path == "/favicon.ico":
             self._send(204, "image/x-icon", b"")
@@ -1095,7 +1289,7 @@ class HubHandler(BaseHTTPRequestHandler):
                 return
             try:
                 r = device_call("POST", "/api/style", {"style": style}, timeout=6.0)
-                poll_once(fetch_styles=True)
+                poll_once(fetch_styles=True, force_styles=True)
                 publish_mqtt_state()
                 self._json(200, r)
             except Exception as e:
@@ -1120,8 +1314,13 @@ class HubHandler(BaseHTTPRequestHandler):
                 self._json(502, {"ok": False, "error": str(e)})
             return
         if path == "/api/refresh":
-            poll_once(fetch_styles=True)
+            poll_once(fetch_styles=True, force_styles=True)
             self._json(200, snapshot())
+            return
+        if path == "/api/hub/cache/clear":
+            cleared = len(_PREVIEW_CACHE)
+            _PREVIEW_CACHE.clear()
+            self._json(200, {"ok": True, "cleared": cleared})
             return
         self._json(404, {"ok": False, "error": "not found"})
 
@@ -1237,7 +1436,11 @@ def _mcp_call_tool(name, args):
     args = args or {}
     try:
         if name == "clock_status":
-            st = device_call("GET", "/api/status", timeout=4.0)
+            with STATE_LOCK:
+                fresh = STATE["online"] and (time.time() - STATE["last_update"] < 10.0) and STATE["device"]
+                st = dict(STATE["device"]) if fresh else None
+            if st is None:
+                st = device_call("GET", "/api/status", timeout=4.0)
             state_cn = {"normal": "待机", "clock": "时钟显示中", "screen_off": "息屏"}.get(st.get("state"), st.get("state"))
             txt = "当前风格：%s（%s）；设备状态：%s；电量：%s%%；充电：%s；WiFi：%s；待机进入时钟：%s秒；显示时长：%s秒" % (
                 st.get("style_name", st.get("style")), st.get("style"), state_cn,
@@ -1246,7 +1449,10 @@ def _mcp_call_tool(name, args):
                 st.get("idle_sec"), st.get("clock_sec"))
             return txt, False
         if name == "clock_list_styles":
-            d = device_call("GET", "/api/styles", timeout=4.0)
+            with STATE_LOCK:
+                cached = dict(STATE["styles"])
+                fresh = cached and (time.time() - STATE.get("styles_ts", 0) < STYLES_TTL)
+            d = cached if fresh else device_call("GET", "/api/styles", timeout=4.0)
             lines = ["当前风格：%s（%s）" % (d.get("current"), next((s.get("name") for s in d.get("styles", []) if s.get("id") == d.get("current")), ""))]
             for s in d.get("styles", []):
                 lines.append("- %s：%s（%s）" % (s.get("id"), s.get("name"), s.get("desc", "")))
@@ -1256,7 +1462,7 @@ def _mcp_call_tool(name, args):
             if not sid:
                 return "未找到风格：%s" % args.get("style"), True
             device_call("POST", "/api/style", {"style": sid}, timeout=6.0)
-            poll_once(fetch_styles=True)
+            poll_once(fetch_styles=True, force_styles=True)
             publish_mqtt_state()
             return "已切换待机时钟风格为：%s（%s）" % (sname or sid, sid), False
         if name == "clock_show_now":

@@ -177,19 +177,37 @@
       var st = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
       var bt = (rs[1].data && !rs[1].data.error) ? rs[1].data : {};
       var diag = (rs[2].data && !rs[2].data.error) ? rs[2].data : {};
+      var tempC = Number(st.temp_c);
+      var loadStr = st.load_avg ? String(st.load_avg).split(/\s+/).slice(0, 3).join(' ') : '';
+      var envTxt = (isFinite(tempC) && tempC > 0) ? (tempC.toFixed(1) + '°C') : (loadStr ? ('负载 ' + loadStr) : '--');
+      var memTotal = Number(st.mem_total_kb || 0), memFree = Number(st.mem_free_kb || 0), memCached = Number(st.mem_cached_kb || 0);
+      var memUsed = Math.max(0, memTotal - memFree - memCached);
+      var memPct = memTotal > 0 ? Math.max(0, Math.min(100, Math.round(memUsed * 100 / memTotal))) : 0;
+      var diskTotal = Number(st.disk_total_kb || 0), diskFree = Number(st.disk_free_kb || 0);
+      var diskUsed = diskTotal > 0 ? Math.max(0, diskTotal - diskFree) : 0;
+      var diskPct = diskTotal > 0 ? Math.max(0, Math.min(100, Math.round(diskUsed * 100 / diskTotal))) : 0;
       var items = [
         ['设备型号', st.model || '--'],
         ['CPU', st.cpu || '--'],
         ['CPU 占用', (st.cpu_usage != null ? st.cpu_usage + '%' : '--')],
+        ['环境 / 负载', envTxt],
         ['运行时间', fmtUptime(st.uptime_s)],
-        ['内存可用', st.mem_total_kb ? (Math.round(st.mem_free_kb / 1024 * 10) / 10 + ' MB / ' + Math.round(st.mem_total_kb / 1024) + ' MB') : '--'],
-        ['存储可用', st.disk_total_kb ? (Math.round(st.disk_free_kb / 1024 * 10) / 10 + ' MB / ' + Math.round(st.disk_total_kb / 1024) + ' MB') : '--'],
         ['语音助手', st.assistant_running ? ('运行中 ' + (st.assistant_version || '')) : (st.assistant_installed ? '未运行' : '未安装')],
-        ['xwebd 自检', diag.summary || ((diag.items && diag.items.length) ? (diag.items.length + ' 项') : '--')]
+        ['xwebd 自检', diag.summary || ((diag.items && diag.items.length) ? (diag.items.length + ' 项') : '--')],
+        ['内核', (st.kernel || '--').split(' ').slice(0, 3).join(' ') || '--']
       ];
       var statsHtml = items.map(function(x){
         return '<div class="dev-stat"><div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div></div>';
       }).join('');
+      function meterCls(pct){ return pct >= 90 ? ' bad' : (pct >= 75 ? ' warn' : ''); }
+      function meterRow(label, pct, detail){
+        return '<div class="dev-meter"><div class="dev-meter-head"><span>' + esc(label) + ' ' + esc(pct + '%') + '</span><b>' + esc(detail) + '</b></div>' +
+          '<div class="dev-meter-track"><div class="dev-meter-fill' + meterCls(pct) + '" style="width:' + pct + '%"></div></div></div>';
+      }
+      var meterHtml = '<div class="dev-meter-list">' +
+        meterRow('内存占用', memPct, memTotal > 0 ? (fmtSize(memUsed * 1024) + ' / ' + fmtSize(memTotal * 1024)) : '--') +
+        meterRow('存储占用', diskPct, diskTotal > 0 ? (fmtSize(diskUsed * 1024) + ' / ' + fmtSize(diskTotal * 1024)) : '--') +
+        '</div>';
       var batteryHtml = '';
       if(bt.voltage_uv){
         var v = (Number(bt.voltage_uv) / 1000000).toFixed(2) + ' V';
@@ -219,7 +237,7 @@
             '<div class="inline-actions"><span class="hint">' + esc((st.kernel || '').split(' ').slice(0, 3).join(' ')) + '</span>' +
             '<button class="btn sm ghost" id="ovDevRefresh" type="button">刷新</button></div>' +
           '</div>' +
-          '<div class="dev-grid">' + statsHtml + '</div>' +
+          '<div class="dev-grid">' + statsHtml + '</div>' + meterHtml +
           batteryHtml + diagHtml +
         '</div>';
       bind('ovDevRefresh', function(){ renderOverviewPanel(); });
@@ -1306,6 +1324,24 @@
       svcRow('本地微聊（wxbridge）', 'mqtt', mqttEnabled || mqttRunning, mqttEnabled, true, mqttEnabled ? (mqttRunning ? '本地微聊 :8095' : '启动中…') : '关闭后释放微聊后台内存'),
       svcRow('Telnet 终端', 'telnet', !!(svcs.telnet && svcs.telnet.running), !!(svcs.telnet && svcs.telnet.running), true, '调试端口 23')
     ].join('');
+    var hubData = getHub ? getHub() : null;
+    var srv = (hubData && hubData.server) || {};
+    var hubMet = (hubData && hubData.metrics) || {};
+    var hubMq = (hubData && hubData.mqtt) || {};
+    var lcStats = srv.lanchat || {};
+    var srvItems = [
+      ['服务运行', srv.uptime_s != null ? fmtUptime(srv.uptime_s) : '--'],
+      ['设备轮询', srv.poll_sec != null ? (srv.poll_sec + ' 秒/次') : '--'],
+      ['最近响应', hubMet.last_latency_ms != null && hubMet.last_latency_ms >= 0 ? (hubMet.last_latency_ms + ' ms') : '--'],
+      ['预览缓存', (srv.preview_cache || 0) + ' 张 · 命中 ' + (hubMet.preview_hits || 0) + ' 次'],
+      ['MCP 服务端', ':' + (srv.mcp_port || 8095) + ' · ' + (srv.mcp_tools || 0) + ' 个工具'],
+      ['局域网微聊中心', (lcStats.messages != null ? lcStats.messages : '--') + ' 条消息'],
+      ['电量历史记录', (srv.history_samples || 0) + ' / ' + (srv.history_max || 0) + ' 条'],
+      ['HA / MQTT 桥接', (hubData && hubData.ha_bridge ? 'HA 已连接' : 'HA 未配置') + ' · MQTT ' + (hubMq.enabled ? (hubMq.connected ? '已连接' : '未连接') : '未启用')]
+    ];
+    var srvHtml = srvItems.map(function(x){
+      return '<div class="dev-stat"><div class="k">' + esc(x[0]) + '</div><div class="v">' + esc(x[1]) + '</div></div>';
+    }).join('');
     sectionBody().innerHTML =
       '<div class="dev-two even">' +
         '<div class="card dev-card">' +
@@ -1336,6 +1372,14 @@
           '<button class="btn sm" id="devSysCleanup" type="button">清理垃圾文件</button>' +
           '<button class="btn sm danger" id="devSysReboot" type="button">重启设备</button>' +
           '<button class="btn sm danger" id="devSysPoweroff" type="button">关机</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card dev-card">' +
+        '<div class="card-head"><h2>HA 服务端 · 性能与缓存</h2><span class="hint">由 Home Assistant 承担轮询缓存、预览缓存、电量记录、MCP 与微聊服务，减少智伴负担</span></div>' +
+        '<div class="dev-grid">' + srvHtml + '</div>' +
+        '<div class="inline-actions" style="margin-top:10px">' +
+          '<button class="btn sm" id="devSrvSync" type="button">立即同步设备</button>' +
+          '<button class="btn sm ghost" id="devSrvClearCache" type="button">清理预览缓存</button>' +
         '</div>' +
       '</div>';
     bind('devXwebdSave', async function(){
@@ -1378,6 +1422,24 @@
       if(!confirm('再次确认：立即关机？')) return;
       var r = await panelApi('/api/poweroff', jsonOpts('POST', {}));
       if(r.ok && !r.data.error) toast('已发送关机指令'); else toast('关机失败：' + ((r.data && r.data.error) || '未知错误'));
+    });
+    bind('devSrvSync', async function(){
+      var btn = $('devSrvSync'); busyBtn(btn, true, '同步中…');
+      try{
+        var r = await api('api/refresh', jsonOpts('POST'));
+        if(!r.ok || (r.data && r.data.ok === false)) throw new Error((r.data && r.data.error) || '同步失败');
+        toast('设备状态已同步到服务端缓存');
+        renderActive();
+      }catch(e){ busyBtn(btn, false, '立即同步设备'); toast('同步失败：' + e.message); }
+    });
+    bind('devSrvClearCache', async function(){
+      var btn = $('devSrvClearCache'); busyBtn(btn, true, '清理中…');
+      try{
+        var r = await api('api/hub/cache/clear', jsonOpts('POST'));
+        if(!r.ok || !r.data || !r.data.ok) throw new Error((r.data && r.data.error) || '清理失败');
+        toast('已清理 ' + (r.data.cleared || 0) + ' 个预览缓存');
+        renderActive();
+      }catch(e){ busyBtn(btn, false, '清理预览缓存'); toast('清理失败：' + e.message); }
     });
   }
 
