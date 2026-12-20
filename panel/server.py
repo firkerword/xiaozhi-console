@@ -1043,6 +1043,18 @@ def _api_system_restore_stock(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/system/restore_stock", data=body or {"confirm": "restore"}, timeout=8)
 
 
+@_api_route("GET", "/api/system/backup_config")
+@_requires_xwebd
+def _api_system_backup_config(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/system/backup_config", timeout=10)
+
+
+@_api_route("POST", "/api/system/restore_config")
+@_requires_xwebd
+def _api_system_restore_config(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/system/restore_config", data=body or {}, timeout=10)
+
+
 @_api_route("GET", "/api/assistant/live")
 @_requires_xwebd
 def _api_assistant_live(handler, xwebd, body, query):

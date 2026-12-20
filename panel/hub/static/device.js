@@ -1841,11 +1841,14 @@
         '<div class="inline-actions">' +
           '<button class="btn sm primary" id="devSysRepair" type="button">系统修复</button>' +
           '<button class="btn sm" id="devSysCleanup" type="button">清理垃圾文件</button>' +
+          '<button class="btn sm" id="devSysBackupConfig" type="button">备份配置</button>' +
+          '<button class="btn sm" id="devSysRestoreConfigBtn" type="button">恢复配置</button>' +
+          '<input id="devSysRestoreConfigFile" type="file" accept=".bak,.txt,application/octet-stream" style="display:none">' +
           '<button class="btn sm danger" id="devSysReboot" type="button">重启设备</button>' +
           '<button class="btn sm danger" id="devSysPoweroff" type="button">关机</button>' +
           '<button class="btn sm danger" id="devSysRestoreStock" type="button">恢复原版系统</button>' +
         '</div>' +
-        '<div class="hint" id="devRepairHint" style="margin-top:10px">系统修复会检查授权文件、DUI 兼容补丁、启动项与运行权限，不清除个人数据。清理垃圾文件会处理旧版残留/临时文件并裁剪超大日志（保留最近日志与配置）。关机优先播放原厂动画并 9 秒断电兜底。恢复原版系统会移除全部增强组件并重启到原厂系统（仅备份少量配置到 restore_backup）。灯光控制请在插件页「灯控管理」中设置。</div>' +
+        '<div class="hint" id="devRepairHint" style="margin-top:10px">系统修复会检查授权文件、DUI 兼容补丁、启动项与运行权限，不清除个人数据。备份配置会导出闹钟/时钟/灯控/表情/电池/唤醒等设置（不含激活码、密钥和自定义提示音文件），系统更新不会覆盖个人设置。清理垃圾文件会处理旧版残留/临时文件并裁剪超大日志（保留最近日志与配置）。关机优先播放原厂动画并 9 秒断电兜底。恢复原版系统会移除全部增强组件并重启到原厂系统（仅备份少量配置到 restore_backup）。灯光控制请在插件页「灯控管理」中设置。</div>' +
       '</div>' +
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>HA 服务端 · 性能与缓存</h2><span class="hint">由 Home Assistant 承担轮询缓存、预览缓存、电量记录、MCP 与微聊服务，减少智伴负担</span></div>' +
@@ -1966,6 +1969,50 @@
       }catch(e){ toast('清理失败：' + e.message); }
       finally{ busyBtn(btn, false, '清理垃圾文件'); }
     });
+    bind('devSysBackupConfig', async function(){
+      var btn = $('devSysBackupConfig'); busyBtn(btn, true, '打包中…');
+      try{
+        var r = await panelApi('/api/system/backup_config');
+        var d = (r && r.data) || {};
+        if(!r.ok || d.error || !d.backup) throw new Error(d.error || '备份内容为空');
+        var bin = atob(d.backup), arr = new Uint8Array(bin.length);
+        for(var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        var blob = new Blob([arr], {type: 'application/octet-stream'});
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = d.filename || 'xiaozhi_backup.bak';
+        document.body.appendChild(a); a.click();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        toast('配置备份已下载：' + a.download);
+      }catch(e){ toast('备份失败：' + e.message); }
+      finally{ busyBtn(btn, false, '备份配置'); }
+    });
+    bind('devSysRestoreConfigBtn', function(){
+      var inp = $('devSysRestoreConfigFile'); if(inp){ inp.value = ''; inp.click(); }
+    });
+    (function(){
+      var inp = $('devSysRestoreConfigFile'); if(!inp) return;
+      inp.addEventListener('change', async function(){
+        if(!inp.files || !inp.files.length) return;
+        var file = inp.files[0];
+        if(file.size > 65536){ toast('备份文件过大（应小于 64KB）'); return; }
+        if(!confirm('确定恢复配置？将用备份覆盖设备上的闹钟、时钟、灯控、表情、电池与唤醒设置（不含自定义提示音文件）。')) return;
+        var btn = $('devSysRestoreConfigBtn'); busyBtn(btn, true, '恢复中…');
+        try{
+          var fd = new FormData();
+          fd.append('file', new File([file], '.config_restore.tmp', {type: 'application/octet-stream'}));
+          var up = await fetch(BASE + 'panel/api/files/upload?path=' + encodeURIComponent('/var/upgrade'), {method: 'POST', body: fd});
+          var uj = {}; try{ uj = await up.json(); }catch(e){ uj = {}; }
+          if(!up.ok || uj.error || uj.ok === false) throw new Error(uj.error || ('上传失败 HTTP ' + up.status));
+          var r = await panelApi('/api/system/restore_config', jsonOpts('POST', { name: '.config_restore.tmp' }));
+          var d = (r && r.data) || {};
+          if(!r.ok || d.error || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+          var msg = '配置已恢复（' + (d.restored || 0) + ' 项），正在刷新…';
+          toast(msg);
+          setTimeout(function(){ renderActive(); }, 700);
+        }catch(e){ busyBtn(btn, false, '恢复配置'); toast('恢复失败：' + e.message); }
+      });
+    })();
     bind('devSysReboot', async function(){
       if(!confirm('确定重启设备？设备将短暂离线。')) return;
       if(!confirm('再次确认：立即重启设备？')) return;
