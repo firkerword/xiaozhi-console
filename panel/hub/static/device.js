@@ -322,8 +322,13 @@
           '<button class="btn sm" data-alarm-edit="' + it.id + '" type="button">编辑</button>' +
           '<button class="btn sm danger" data-alarm-del="' + it.id + '" type="button">删除</button></div></div>';
       }).join('');
+      var acfg = (doc && doc.config) || {};
+      var voiceOn = acfg.voice_enable !== 0;
+      var chimeOn = acfg.chime_enable !== 0;
       return '<div class="plugin-detail plugin-settings alarm-panel">' +
-        '<div class="dev-form-grid">' +
+        '<div class="plugin-set-row"><span>语音播报（闹钟/倒计时/提醒到点语音提示）</span><input id="devAlarmVoice" class="dev-switch" type="checkbox"' + (voiceOn ? ' checked' : '') + '></div>' +
+        '<div class="plugin-set-row"><span>响铃提示音</span><input id="devAlarmChime" class="dev-switch" type="checkbox"' + (chimeOn ? ' checked' : '') + '></div>' +
+        '<div class="dev-form-grid" style="margin-top:8px">' +
           '<label class="cfg-field">类型<select id="devAlarmKind"><option value="alarm">闹钟</option><option value="countdown">倒计时</option><option value="reminder">定时提醒</option><option value="annual">节日提醒</option></select></label>' +
           '<label class="cfg-field">名称<input id="devAlarmTitle" type="text" placeholder="例如 起床 / 喝水 / 国庆节"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="alarm,reminder,annual">时间<input id="devAlarmTime" type="time" value="07:30"></label>' +
@@ -664,6 +669,19 @@
       }
       kindSel.addEventListener('change', syncAlarmFields);
       syncAlarmFields();
+      function bindAlarmCfg(id, key, label){
+        var el = $(id); if(!el) return;
+        el.addEventListener('change', async function(){
+          var body = {}; body[key] = el.checked ? 1 : 0;
+          try{
+            var r = await panelApi('/api/plugin/alarm/config', jsonOpts('POST', body));
+            if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || '设置失败');
+            toast((el.checked ? '已开启' : '已关闭') + label);
+          }catch(e){ el.checked = !el.checked; toast('设置失败：' + e.message); }
+        });
+      }
+      bindAlarmCfg('devAlarmVoice', 'voice_enable', '闹钟语音播报');
+      bindAlarmCfg('devAlarmChime', 'chime_enable', '响铃提示音');
       bind('devAlarmReset', resetAlarmForm);
       bind('devAlarmPomo', async function(){
         try{

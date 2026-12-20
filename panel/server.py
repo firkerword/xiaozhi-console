@@ -476,6 +476,18 @@ def _api_battery_config_post(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugin/battery/config", data=body or {})
 
 
+@_api_route("GET", "/api/plugin/alarm/config")
+@_requires_xwebd
+def _api_plugin_alarm_config_get(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/alarm/config", timeout=5)
+
+
+@_api_route("POST", "/api/plugin/alarm/config")
+@_requires_xwebd
+def _api_plugin_alarm_config_set(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/alarm/config", data=body or {}, timeout=5)
+
+
 @_api_route("GET", "/api/plugin/alarm/list")
 @_requires_xwebd
 def _api_plugin_alarm_list(handler, xwebd, body, query):
