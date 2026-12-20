@@ -31,6 +31,7 @@
     files: { cn: '文件管理', desc: '设备文件浏览、下载、上传与清理' },
     lights: { cn: '灯控管理', desc: '屏幕亮度、呼吸头灯、按键背灯各自独立控制（按键背灯总开关关闭后任何场景不点亮）' },
     procs: { cn: '进程管理', desc: '设备进程清单查看与启停控制' },
+    alarm: { cn: '闹钟提醒', desc: '闹钟、倒计时、定时提醒、日程提醒、节日提醒（语音或网页添加/删除/修改）' },
     wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
     eyes: { cn: '表情包管理', desc: '眼睛表情包风格切换（原厂动画 / 凯伦像素眼 / OLED 灵动大眼）' }
   };
@@ -265,6 +266,7 @@
   /* ==================== 插件与表情包 ==================== */
   async function renderPlugins(forceRepo){
     stopDemoTimer();
+    state.alarmEditId = null;
     var rs = await Promise.all([
       panelApi('/api/plugins'),
       panelApi('/api/plugin/eyes/status'),
@@ -273,7 +275,8 @@
       panelApi('/api/plugin/wakecfg/config'),
       panelApi('/api/plugin/battery/status'),
       panelApi('/api/plugin/battery/config'),
-      panelApi('/api/plugins/repo/settings')
+      panelApi('/api/plugins/repo/settings'),
+      panelApi('/api/plugin/alarm/list').catch(function(){ return {}; })
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
@@ -287,11 +290,55 @@
     var batt = (rs[5].data && !rs[5].data.error) ? rs[5].data : {};
     var bcfg = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
     var repoSettings = (rs[7].data && !rs[7].data.error) ? rs[7].data : {mode:'direct', custom:'', presets:[]};
+    var alarmDoc = (rs[8] && rs[8].data && !rs[8].data.error) ? rs[8].data : null;
     state.repoProxy = { mode: repoSettings.mode || 'direct', custom: repoSettings.custom || '', presets: repoSettings.presets || [] };
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
     var installedView = installed.slice();
+
+    function alarmKindName(k){ return k === 'countdown' ? '倒计时' : (k === 'reminder' ? '定时提醒' : (k === 'annual' ? '节日提醒' : '闹钟')); }
+    function alarmDesc(it, now){
+      if(it.kind === 'countdown'){
+        var rem = Math.max(0, Number(it.epoch || 0) - now);
+        return it.enabled ? ('剩余 ' + String(Math.floor(rem / 60)).padStart(2, '0') + ':' + String(rem % 60).padStart(2, '0')) : '已结束';
+      }
+      if(it.kind === 'reminder') return (it.date || '') + ' ' + (it.time || '');
+      if(it.kind === 'annual') return '每年 ' + (it.date || '') + ' ' + (it.time || '');
+      if(Number(it.epoch) > 0){
+        var d = new Date(Number(it.epoch) * 1000);
+        return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + (it.time || '');
+      }
+      var dayTxt = it.days === 0 ? '仅一次' : (it.days === 127 ? '每天' : (it.days === 62 ? '工作日' : (it.days === 65 ? '周末' : '自定义')));
+      return dayTxt + ' ' + (it.time || '');
+    }
+    function renderAlarmSection(doc){
+      var items = (doc && doc.items) || [];
+      var now = (doc && doc.now) || Math.floor(Date.now() / 1000);
+      var rows = items.map(function(it){
+        return '<div class="alarm-item"><div class="alarm-main"><b>' + esc(it.title || alarmKindName(it.kind)) + '</b> ' +
+          pill(alarmKindName(it.kind), 'muted') + ' <span class="hint">' + esc(alarmDesc(it, now)) + '</span></div>' +
+          '<div class="inline-actions" style="margin:0"><label class="hint nowrap" style="display:inline-flex;align-items:center;gap:5px"><input class="dev-switch" type="checkbox" data-alarm-toggle="' + it.id + '"' + (it.enabled ? ' checked' : '') + '>启用</label>' +
+          '<button class="btn sm" data-alarm-edit="' + it.id + '" type="button">编辑</button>' +
+          '<button class="btn sm danger" data-alarm-del="' + it.id + '" type="button">删除</button></div></div>';
+      }).join('');
+      return '<div class="plugin-detail plugin-settings alarm-panel">' +
+        '<div class="dev-form-grid">' +
+          '<label class="cfg-field">类型<select id="devAlarmKind"><option value="alarm">闹钟</option><option value="countdown">倒计时</option><option value="reminder">定时提醒</option><option value="annual">节日提醒</option></select></label>' +
+          '<label class="cfg-field">名称<input id="devAlarmTitle" type="text" placeholder="例如 起床 / 喝水 / 国庆节"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="alarm,reminder,annual">时间<input id="devAlarmTime" type="time" value="07:30"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="countdown">分钟<input id="devAlarmMinutes" type="number" min="1" max="10080" value="10"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="reminder">日期<input id="devAlarmDate" type="date"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="annual">月-日<input id="devAlarmMD" type="text" placeholder="10-01"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="alarm">重复<select id="devAlarmDays"><option value="127">每天</option><option value="62">工作日</option><option value="65">周末</option><option value="0">仅一次</option></select></label>' +
+        '</div>' +
+        '<div class="inline-actions" style="margin-top:8px"><button class="btn sm primary" id="devAlarmSave" type="button">添加定时</button>' +
+          '<button class="btn sm" id="devAlarmPomo" type="button">开始番茄钟 25 分钟</button>' +
+          '<button class="btn sm ghost" id="devAlarmReset" type="button">清空编辑</button>' +
+          '<span class="hint" id="devAlarmHint">语音说“设一个明天早上7点的闹钟”“倒计时10分钟”即可添加</span></div>' +
+        '<div class="alarm-list">' + (rows || '<div class="hint" style="padding:4px 2px">暂无定时，添加一个闹钟或倒计时吧</div>') + '</div>' +
+      '</div>';
+    }
 
     var installedHtml = installedView.length ? '<div class="plugin-grid">' + installedView.map(function(p){
       var meta = PLUGIN_META[p.name] || { cn: p.name, desc: '设备插件' };
@@ -335,6 +382,9 @@
           '<div class="plugin-set-row"><span title="只受自身开关控制，不受息屏/时钟影响">呼吸头灯</span><input id="plgLed" class="dev-switch" type="checkbox"' + (ledOn ? ' checked' : '') + '></div>' +
           '<div class="plugin-set-row"><span title="总开关：关闭后任何场景（唤醒/时钟/亮屏）都不会点亮；开启后随息屏关闭、唤醒/时钟点亮自动同步">按键背灯（总开关）</span><input id="plgKeyBl" class="dev-switch" type="checkbox"' + (keyOn ? ' checked' : '') + '></div>' +
           '</div>';
+      }
+      if(p.name === 'alarm'){
+        extra += renderAlarmSection(alarmDoc);
       }
       if(p.name === 'wakecfg' && wake && wake.available !== false && wake.main_word !== undefined){
         extra += '<div class="plugin-detail plugin-settings">' +
@@ -592,6 +642,98 @@
         if(tb) tb.click();
       });
     });
+    (function initAlarmControls(){
+      var kindSel = $('devAlarmKind');
+      if(!kindSel) return;
+      function syncAlarmFields(){
+        var k = kindSel.value;
+        body.querySelectorAll('.alarm-f').forEach(function(el){
+          el.hidden = (el.getAttribute('data-kinds') || '').split(',').indexOf(k) < 0;
+        });
+      }
+      function resetAlarmForm(){
+        state.alarmEditId = null;
+        $('devAlarmTitle').value = '';
+        $('devAlarmTime').value = '07:30';
+        $('devAlarmMinutes').value = '10';
+        $('devAlarmDays').value = '127';
+        var dEl = $('devAlarmDate'); if(dEl) dEl.value = '';
+        var md = $('devAlarmMD'); if(md) md.value = '';
+        var sv = $('devAlarmSave'); if(sv) sv.textContent = '添加定时';
+        var hint = $('devAlarmHint'); if(hint) hint.textContent = '支持闹钟 / 倒计时 / 定时提醒 / 节日提醒';
+      }
+      kindSel.addEventListener('change', syncAlarmFields);
+      syncAlarmFields();
+      bind('devAlarmReset', resetAlarmForm);
+      bind('devAlarmPomo', async function(){
+        try{
+          var r = await panelApi('/api/plugin/alarm/add', jsonOpts('POST', {kind:'countdown', title:'番茄钟', minutes:25}));
+          if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || '添加失败');
+          toast('番茄钟已开始：25 分钟'); renderActive();
+        }catch(e){ toast('添加失败：' + e.message); }
+      });
+      bind('devAlarmSave', async function(){
+        var btn = $('devAlarmSave'); var kind = kindSel.value;
+        var payload = { kind: kind, title: ($('devAlarmTitle').value || '').trim() };
+        if(kind === 'countdown') payload.minutes = Number($('devAlarmMinutes').value);
+        else if(kind === 'reminder'){ payload.date = $('devAlarmDate').value; payload.time = $('devAlarmTime').value; }
+        else if(kind === 'annual'){ payload.date = ($('devAlarmMD').value || '').trim(); payload.time = $('devAlarmTime').value; }
+        else { payload.time = $('devAlarmTime').value; payload.days = Number($('devAlarmDays').value); }
+        if(state.alarmEditId != null) payload.id = state.alarmEditId;
+        busyBtn(btn, true, '保存中…');
+        try{
+          var r = await panelApi(state.alarmEditId != null ? '/api/plugin/alarm/update' : '/api/plugin/alarm/add', jsonOpts('POST', payload));
+          if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || '保存失败');
+          toast(state.alarmEditId != null ? '定时已修改' : '定时已添加');
+          state.alarmEditId = null;
+          renderActive();
+        }catch(e){ busyBtn(btn, false, state.alarmEditId != null ? '保存修改' : '添加定时'); toast('保存失败：' + e.message); }
+      });
+      body.querySelectorAll('[data-alarm-toggle]').forEach(function(sw){
+        sw.addEventListener('change', async function(){
+          var id = Number(sw.getAttribute('data-alarm-toggle'));
+          try{
+            var r = await panelApi('/api/plugin/alarm/toggle', jsonOpts('POST', {id:id, enabled: sw.checked ? 1 : 0}));
+            if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || '操作失败');
+            toast(sw.checked ? '已启用定时' : '已停用定时'); renderActive();
+          }catch(e){ sw.checked = !sw.checked; toast('操作失败：' + e.message); }
+        });
+      });
+      body.querySelectorAll('[data-alarm-del]').forEach(function(b){
+        b.addEventListener('click', async function(){
+          var id = Number(b.getAttribute('data-alarm-del'));
+          if(!confirm('确定删除这个定时提醒？')) return;
+          busyBtn(b, true, '删除中…');
+          try{
+            var r = await panelApi('/api/plugin/alarm/delete', jsonOpts('POST', {id:id}));
+            if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || '删除失败');
+            toast('已删除定时'); renderActive();
+          }catch(e){ busyBtn(b, false, '删除'); toast('删除失败：' + e.message); }
+        });
+      });
+      body.querySelectorAll('[data-alarm-edit]').forEach(function(b){
+        b.addEventListener('click', function(){
+          var id = Number(b.getAttribute('data-alarm-edit'));
+          var items = (alarmDoc && alarmDoc.items) || [];
+          var it = null; for(var i = 0; i < items.length; i++) if(items[i].id === id) it = items[i];
+          if(!it) return;
+          state.alarmEditId = id;
+          kindSel.value = it.kind || 'alarm';
+          $('devAlarmTitle').value = it.title || '';
+          if(it.time) $('devAlarmTime').value = it.time;
+          if(it.kind === 'countdown'){
+            var now = (alarmDoc && alarmDoc.now) || Math.floor(Date.now() / 1000);
+            $('devAlarmMinutes').value = Math.max(1, Math.round(Math.max(0, Number(it.epoch || 0) - now) / 60) || 10);
+          } else if(it.kind === 'reminder'){ $('devAlarmDate').value = it.date || ''; }
+          else if(it.kind === 'annual'){ $('devAlarmMD').value = it.date || ''; }
+          else { $('devAlarmDays').value = [127, 62, 65, 0].indexOf(it.days) >= 0 ? String(it.days) : '127'; }
+          syncAlarmFields();
+          $('devAlarmSave').textContent = '保存修改';
+          $('devAlarmHint').textContent = '正在编辑定时 #' + id;
+          if(kindSel.scrollIntoView) kindSel.scrollIntoView({behavior:'smooth', block:'center'});
+        });
+      });
+    })();
     var demoRes = {};
     function initDemoTest(body){
       var panel = $('demoTestPanel'), list = $('demoDiagList'); if(!panel || !list) return;

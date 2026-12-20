@@ -476,6 +476,42 @@ def _api_battery_config_post(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugin/battery/config", data=body or {})
 
 
+@_api_route("GET", "/api/plugin/alarm/list")
+@_requires_xwebd
+def _api_plugin_alarm_list(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/alarm/list", timeout=6)
+
+
+@_api_route("POST", "/api/plugin/alarm/add")
+@_requires_xwebd
+def _api_plugin_alarm_add(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/alarm/add", data=body or {}, timeout=6)
+
+
+@_api_route("POST", "/api/plugin/alarm/update")
+@_requires_xwebd
+def _api_plugin_alarm_update(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/alarm/update", data=body or {}, timeout=6)
+
+
+@_api_route("POST", "/api/plugin/alarm/delete")
+@_requires_xwebd
+def _api_plugin_alarm_delete(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/alarm/delete", data=body or {}, timeout=6)
+
+
+@_api_route("POST", "/api/plugin/alarm/toggle")
+@_requires_xwebd
+def _api_plugin_alarm_toggle(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/alarm/toggle", data=body or {}, timeout=6)
+
+
+@_api_route("POST", "/api/plugin/alarm/dismiss")
+@_requires_xwebd
+def _api_plugin_alarm_dismiss(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/alarm/dismiss", data=body or {}, timeout=6)
+
+
 @_api_route("GET", "/api/plugin/demo/ping")
 @_requires_xwebd
 def _api_demo_ping(handler, xwebd, body, query):
