@@ -331,9 +331,13 @@
       var acfg = (doc && doc.config) || {};
       var voiceOn = acfg.voice_enable !== 0;
       var chimeOn = acfg.chime_enable !== 0;
+      var customOn = acfg.custom_chime_enable === 1;
+      var customExists = acfg.custom_chime_exists === 1;
       return '<div class="plugin-detail plugin-settings alarm-panel">' +
         '<div class="plugin-set-row"><span>语音播报（闹钟/倒计时/提醒到点语音提示）</span><input id="devAlarmVoice" class="dev-switch" type="checkbox"' + (voiceOn ? ' checked' : '') + '></div>' +
         '<div class="plugin-set-row"><span>响铃提示音</span><input id="devAlarmChime" class="dev-switch" type="checkbox"' + (chimeOn ? ' checked' : '') + '></div>' +
+        '<div class="plugin-set-row"><span>使用自定义提示音（' + (customExists ? '已上传 alarm_custom.wav' : '未上传 alarm_custom.wav') + '）</span><input id="devAlarmCustom" class="dev-switch" type="checkbox"' + (customOn ? ' checked' : '') + '></div>' +
+        '<div class="hint" style="margin:2px 0 4px">自定义提示音：在文件管理把 16-bit PCM WAV 上传为 /var/upgrade/alarm_custom.wav 后打开上面的开关</div>' +
         '<div class="dev-form-grid" style="margin-top:8px">' +
           '<label class="cfg-field">类型<select id="devAlarmKind"><option value="alarm">闹钟</option><option value="countdown">倒计时</option><option value="reminder">定时提醒</option><option value="annual">节日提醒</option></select></label>' +
           '<label class="cfg-field">名称<input id="devAlarmTitle" type="text" placeholder="例如 起床 / 喝水 / 国庆节"></label>' +
@@ -690,6 +694,7 @@
       }
       bindAlarmCfg('devAlarmVoice', 'voice_enable', '闹钟语音播报');
       bindAlarmCfg('devAlarmChime', 'chime_enable', '响铃提示音');
+      bindAlarmCfg('devAlarmCustom', 'custom_chime_enable', '自定义提示音');
       var holSel = $('devAlarmHoliday');
       if(holSel) holSel.addEventListener('change', function(){
         var v = holSel.value; if(!v) return;
