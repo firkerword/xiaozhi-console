@@ -452,14 +452,14 @@
             ? '<button class="btn sm' + (on ? '' : ' primary') + '" data-eyes-reset="1" type="button"' + (on ? ' disabled' : '') + '>' + (on ? '使用中' : '切换') + '</button>'
             : '<button class="btn sm' + (on ? '' : ' primary') + '" data-eyes-apply="' + pk.id + '" type="button"' + (on || !has ? ' disabled' : '') + '>' + (on ? '使用中' : (has ? '切换' : '未安装')) + '</button>';
           var delBtn = (pk.id !== '' && has) ? '<button class="btn sm danger" data-eyes-delete="' + pk.id + '" type="button">删除</button>' : '';
-          return '<div style="background:rgba(6,11,21,.55);border:1px solid ' + (on ? 'var(--accent)' : 'var(--line2, rgba(255,255,255,.12))') + ';border-radius:10px;padding:8px;min-width:0">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(pk.desc || pk.name) + '" aria-label="风格说明">?</button></div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap">' + btn + delBtn + '</div></div>';
+          return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(6,11,21,.55);border:1px solid ' + (on ? 'var(--accent)' : 'var(--line2, rgba(255,255,255,.12))') + ';border-radius:10px;padding:8px;min-width:0">' +
+            '<div style="min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(pk.desc || pk.name) + '" aria-label="风格说明">?</button></div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;flex:0 0 auto">' + btn + delBtn + '</div></div>';
         }).join('');
         var curName = curStyle === 'karen' ? '凯伦像素眼' : (curStyle === 'oled' ? 'OLED 灵动大眼' : '原厂动画');
         extra = '<div class="plugin-detail" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="pill ok" style="font-size:13px;padding:4px 10px;font-weight:800">当前风格：' + esc(curName) + '</span><span class="hint">已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
           (eyes.merged ? ' · 目录合并生效' : '') + '</span></div>' +
-          '<details class="plugin-fold"><summary>表情风格切换</summary><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0">' + packHtml + '</div></details>';
+          '<details class="plugin-fold"><summary>表情风格切换</summary><div style="display:flex;flex-direction:column;gap:7px;margin:8px 0">' + packHtml + '</div></details>';
       }
       if(p.name === 'lights'){
         var blRaw = Number(bl.brightness != null ? bl.brightness : 400);
