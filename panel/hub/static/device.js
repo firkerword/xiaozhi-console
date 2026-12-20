@@ -364,26 +364,43 @@
     var installedView = applyPluginOrder(installed.slice());
 
     function alarmKindName(k){ return k === 'countdown' ? '倒计时' : (k === 'reminder' ? '定时提醒' : (k === 'annual' ? '节日提醒' : '闹钟')); }
+    function pad2(n){ n = Math.max(0, Math.floor(Number(n) || 0)); return (n < 10 ? '0' : '') + n; }
+    function fmtDur(sec){
+      sec = Math.max(0, Math.floor(Number(sec) || 0));
+      var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+      return (h > 0 ? (h + ':' + pad2(m)) : pad2(m)) + ':' + pad2(s);
+    }
+    function alarmDaysText(mask){
+      mask = Number(mask) || 0;
+      if(mask === 0) return '仅一次';
+      if(mask === 127) return '每天';
+      if(mask === 62) return '工作日';
+      if(mask === 65) return '周末';
+      var names = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'], out = [];
+      for(var i = 0; i < 7; i++) if(mask & (1 << i)) out.push(names[i]);
+      return out.length ? out.join('、') : '仅一次';
+    }
     function alarmDesc(it, now){
       if(it.kind === 'countdown'){
         if(Number(it.timer_mode) === 1){
           var el = Number(it.timer_running) === 1
             ? Number(it.timer_accum || 0) + Math.max(0, now - Number(it.timer_start || now))
             : Number(it.timer_paused || 0);
-          el = Math.max(0, Math.floor(el));
-          return (Number(it.timer_running) === 1 ? '正计时中 ' : '正计时已暂停 ') +
-            String(Math.floor(el / 60)).padStart(2, '0') + ':' + String(el % 60).padStart(2, '0');
+          return (Number(it.timer_running) === 1 ? '正计时中 ' : '正计时已暂停 ') + fmtDur(el);
         }
-        if(it.enabled && Number(it.timer_running) === 0 && Number(it.timer_paused) > 0){
-          var prem = Math.max(0, Number(it.timer_paused));
-          return '已暂停 剩余 ' + String(Math.floor(prem / 60)).padStart(2, '0') + ':' + String(prem % 60).padStart(2, '0');
-        }
+        if(it.enabled && Number(it.timer_running) === 0 && Number(it.timer_paused) > 0)
+          return '已暂停 剩余 ' + fmtDur(it.timer_paused);
         var rem = Math.max(0, Number(it.epoch || 0) - now);
-        return it.enabled ? ('剩余 ' + String(Math.floor(rem / 60)).padStart(2, '0') + ':' + String(rem % 60).padStart(2, '0')) : '已结束';
+        return it.enabled ? ('剩余 ' + fmtDur(rem)) : '已结束';
       }
       if(it.kind === 'reminder') return (it.date || '') + ' ' + (it.time || '');
       if(it.kind === 'annual'){
         var ad = String(it.date || '');
+        if(typeof it.days_left === 'number' && it.days_left >= 0){
+          var nd = String(it.next_date || '').slice(5);
+          return (it.days_left === 0 ? '今天' : ('还有 ' + it.days_left + ' 天')) +
+            (nd ? (' · ' + nd) : '') + (it.time ? (' ' + it.time) : '');
+        }
         if(ad.indexOf('CN:') === 0) return '每年 ' + (it.title || ad.slice(3)) + ' ' + (it.time || '') + '（农历/节气）';
         return '每年 ' + ad + ' ' + (it.time || '');
       }
@@ -391,8 +408,7 @@
         var d = new Date(Number(it.epoch) * 1000);
         return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + (it.time || '');
       }
-      var dayTxt = it.days === 0 ? '仅一次' : (it.days === 127 ? '每天' : (it.days === 62 ? '工作日' : (it.days === 65 ? '周末' : '自定义')));
-      return dayTxt + ' ' + (it.time || '');
+      return alarmDaysText(it.days) + ' ' + (it.time || '');
     }
     function renderAlarmSection(doc){
       var items = (doc && doc.items) || [];
@@ -418,9 +434,17 @@
           '<label class="cfg-field">类型<select id="devAlarmKind"><option value="alarm">闹钟</option><option value="countdown">倒计时</option><option value="reminder">定时/日程提醒</option><option value="annual">节日提醒</option></select></label>' +
           '<label class="cfg-field">名称<input id="devAlarmTitle" type="text" placeholder="例如 起床 / 喝水"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="alarm,reminder">时间<input id="devAlarmTime" type="time" value="07:30"></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="countdown">倒计时（分钟）<input id="devAlarmMinutes" type="number" min="1" max="10080" value="10"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="countdown">倒计时<span class="dev-hms-row"><input id="devAlarmH" type="number" min="0" max="167" value="0" aria-label="小时"><span>时</span><input id="devAlarmM" type="number" min="0" max="59" value="10" aria-label="分钟"><span>分</span><input id="devAlarmS" type="number" min="0" max="59" value="0" aria-label="秒"><span>秒</span></span></label>' +
           '<label class="cfg-field alarm-f" data-kinds="reminder">提醒日期<input id="devAlarmDate" type="date"></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="alarm">重复<select id="devAlarmDays"><option value="127">每天</option><option value="62">工作日</option><option value="65">周末</option><option value="0">仅一次</option></select></label>' +
+          '<div class="cfg-field alarm-f" data-kinds="alarm">重复<div class="dev-repeat-wrap"><div class="dev-repeat-row" id="devAlarmRepeat">' +
+            [['0','仅一次'],['127','每天'],['62','工作日'],['65','周末'],['custom','自定义']].map(function(m){
+              return '<label class="dev-repeat-chip"><input type="radio" name="devAlarmRepeat" value="' + m[0] + '"' + (m[0] === '127' ? ' checked' : '') + '><span>' + m[1] + '</span></label>';
+            }).join('') +
+          '</div><div class="dev-weekday-row" id="devAlarmWeekRow" hidden>' +
+            ['日','一','二','三','四','五','六'].map(function(dn, idx){
+              return '<label class="dev-day-chip"><input type="checkbox" name="devAlarmWd" value="' + (1 << idx) + '"><span>' + dn + '</span></label>';
+            }).join('') +
+          '</div></div></div>' +
           '<label class="cfg-field alarm-f" data-kinds="annual">选择节日<select id="devAlarmHoliday"><option value="">自定义</option>' + ALARM_HOLIDAYS.map(function(h){ var lbl = esc(h[0]) + (h[1].indexOf('CN:') === 0 ? '（中国节日）' : '（' + h[1] + '）'); return '<option value="' + esc(h[0] + '|' + h[1]) + '">' + lbl + '</option>'; }).join('') + '</select></label>' +
           '<label class="cfg-field alarm-f" data-kinds="annual" id="devAlarmMDRow">自定义月-日<input id="devAlarmMD" type="text" placeholder="10-01"></label>' +
         '</div>' +
@@ -503,7 +527,7 @@
       if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
       var tipText = meta.desc || '设备插件';
       if(p.name === 'demo') tipText += '。安全检测只检查在线/ping/echo；完整自检会让 demo 插件崩溃一次验证自动恢复（仅重启 demo，不影响其他插件和设置）。';
-      if(p.name === 'alarm') tipText = '闹钟/倒计时/定时提醒/节日提醒。内容语音播报：接入 HA 后到点播报自定义名称；未接入时用内置类型提示音，均不占设备存储。自定义提示音：上传 /var/upgrade/alarm_custom.mp3 或 alarm_custom.wav（WAV 16-bit PCM 或 MP3，建议 16kHz 单声道，≤512KB）后开启开关。语音可添加：设一个明天早上7点的闹钟/倒计时10分钟/提醒我下午3点喝水。';
+      if(p.name === 'alarm') tipText = '闹钟 / 倒计时 / 定时提醒 / 节日提醒。倒计时支持时、分、秒（最长 7 天）；闹钟重复支持仅一次、每天、工作日、周末，也可点「自定义」勾选星期几；节日提醒会显示距离下一个节日的天数，到节日设定时间提醒。内容语音播报：接入 HA 后到点播报自定义名称；未接入时用内置类型提示音，均不占设备存储。自定义提示音：上传 /var/upgrade/alarm_custom.mp3 或 alarm_custom.wav（WAV 16-bit PCM 或 MP3，建议 16kHz 单声道，≤512KB）后开启开关。语音可添加：设一个明天早上7点的闹钟/倒计时10分钟/提醒我下午3点喝水。';
       if(p.name === 'wakecfg') tipText = '唤醒词设置：主唤醒词用小写拼音和空格（默认 zhi ban zhi ban / 阈值 0.28）；自定义唤醒词英文逗号分隔（如 xiao zhi xiao zhi,ni hao xiao zhi），阈值数量一一对应（如 0.34,0.36），每项 0~1；修改后需重启设备生效；填错可点恢复默认。';
       var sortBar = state.pluginSort ? ('<div class="plugin-sort-bar"><button class="btn sm" data-dev-plugin-move="up" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === 0 ? ' disabled' : '') + '>↑ 上移</button><button class="btn sm" data-dev-plugin-move="down" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === installedView.length - 1 ? ' disabled' : '') + '>↓ 下移</button></div>') : '';
       return '<div class="plugin-card" data-plugin-card="' + esc(p.name) + '">' + sortBar +
@@ -744,6 +768,13 @@
     (function initAlarmControls(){
       var kindSel = $('devAlarmKind');
       if(!kindSel) return;
+      function repeatMode(){
+        var r = body.querySelector('input[name="devAlarmRepeat"]:checked');
+        return r ? r.value : '127';
+      }
+      function setRepeatMode(mode){
+        body.querySelectorAll('input[name="devAlarmRepeat"]').forEach(function(r){ r.checked = (r.value === mode); });
+      }
       function syncAlarmFields(){
         var k = kindSel.value;
         var hol = $('devAlarmHoliday');
@@ -753,6 +784,8 @@
           if(el.id === 'devAlarmMDRow') show = show && annualCustom;
           el.hidden = !show;
         });
+        var weekRow = $('devAlarmWeekRow');
+        if(weekRow) weekRow.hidden = !(k === 'alarm' && repeatMode() === 'custom');
         var titleEl = $('devAlarmTitle');
         if(titleEl){
           titleEl.placeholder = k === 'countdown' ? '例如 番茄钟 / 煮面' :
@@ -763,8 +796,9 @@
         state.alarmEditId = null;
         $('devAlarmTitle').value = '';
         $('devAlarmTime').value = '07:30';
-        $('devAlarmMinutes').value = '10';
-        $('devAlarmDays').value = '127';
+        $('devAlarmH').value = '0'; $('devAlarmM').value = '10'; $('devAlarmS').value = '0';
+        setRepeatMode('127');
+        body.querySelectorAll('input[name="devAlarmWd"]').forEach(function(c){ c.checked = false; });
         var dEl = $('devAlarmDate'); if(dEl) dEl.value = '';
         var md = $('devAlarmMD'); if(md) md.value = '';
         var hs = $('devAlarmHoliday'); if(hs) hs.value = '';
@@ -773,6 +807,7 @@
         syncAlarmFields();
       }
       kindSel.addEventListener('change', syncAlarmFields);
+      body.querySelectorAll('input[name="devAlarmRepeat"]').forEach(function(r){ r.addEventListener('change', syncAlarmFields); });
       syncAlarmFields();
       function bindAlarmCfg(id, key, label){
         var el = $(id); if(!el) return;
@@ -803,7 +838,17 @@
       bind('devAlarmSave', async function(){
         var btn = $('devAlarmSave'); var kind = kindSel.value;
         var payload = { kind: kind, title: ($('devAlarmTitle').value || '').trim() };
-        if(kind === 'countdown') payload.minutes = Number($('devAlarmMinutes').value);
+        if(kind === 'countdown'){
+          var hh = Math.floor(Number($('devAlarmH').value) || 0);
+          var mm = Math.floor(Number($('devAlarmM').value) || 0);
+          var ss = Math.floor(Number($('devAlarmS').value) || 0);
+          if(hh < 0 || mm < 0 || ss < 0 || hh > 167 || mm > 59 || ss > 59){ toast('倒计时范围：小时 0-167，分钟/秒 0-59'); return; }
+          var totalSec = hh * 3600 + mm * 60 + ss;
+          if(totalSec <= 0){ toast('请填写大于 0 的倒计时时长'); return; }
+          if(totalSec > 604800){ toast('倒计时最长为 7 天'); return; }
+          payload.minutes = 0;
+          payload.seconds = totalSec;
+        }
         else if(kind === 'reminder'){ payload.date = $('devAlarmDate').value; payload.time = $('devAlarmTime').value; }
         else if(kind === 'annual'){
           var hsel = $('devAlarmHoliday');
@@ -817,7 +862,16 @@
           }
           payload.time = $('devAlarmTime').value;
         }
-        else { payload.time = $('devAlarmTime').value; payload.days = Number($('devAlarmDays').value); }
+        else {
+          payload.time = $('devAlarmTime').value;
+          var rm = repeatMode();
+          if(rm === 'custom'){
+            var mask = 0;
+            body.querySelectorAll('input[name="devAlarmWd"]:checked').forEach(function(c){ mask |= Number(c.value); });
+            if(!mask){ toast('自定义重复请至少选择一天'); return; }
+            payload.days = mask;
+          } else payload.days = Number(rm);
+        }
         if(state.alarmEditId != null) payload.id = state.alarmEditId;
         busyBtn(btn, true, '保存中…');
         try{
@@ -862,7 +916,13 @@
           if(it.time) $('devAlarmTime').value = it.time;
           if(it.kind === 'countdown'){
             var now = (alarmDoc && alarmDoc.now) || Math.floor(Date.now() / 1000);
-            $('devAlarmMinutes').value = Math.max(1, Math.round(Math.max(0, Number(it.epoch || 0) - now) / 60) || 10);
+            var rem = (Number(it.timer_running) === 0 && Number(it.timer_paused) > 0)
+              ? Number(it.timer_paused)
+              : Math.max(0, Number(it.epoch || 0) - now);
+            rem = Math.max(1, Math.round(rem));
+            $('devAlarmH').value = Math.floor(rem / 3600);
+            $('devAlarmM').value = Math.floor((rem % 3600) / 60);
+            $('devAlarmS').value = rem % 60;
           } else if(it.kind === 'reminder'){ $('devAlarmDate').value = it.date || ''; }
           else if(it.kind === 'annual'){
             $('devAlarmMD').value = it.date || '';
@@ -875,7 +935,14 @@
               syncAlarmFields();
             }
           }
-          else { $('devAlarmDays').value = [127, 62, 65, 0].indexOf(it.days) >= 0 ? String(it.days) : '127'; }
+          else {
+            var dval = Number(it.days) || 0;
+            var mode = [0, 127, 62, 65].indexOf(dval) >= 0 ? String(dval) : 'custom';
+            setRepeatMode(mode);
+            body.querySelectorAll('input[name="devAlarmWd"]').forEach(function(c){
+              c.checked = (mode === 'custom') && ((dval & Number(c.value)) !== 0);
+            });
+          }
           syncAlarmFields();
           $('devAlarmSave').textContent = '保存修改';
           $('devAlarmHint').textContent = '正在编辑定时 #' + id;
