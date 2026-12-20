@@ -727,7 +727,7 @@ def publish_mqtt_discovery():
         styles = dict(STATE["styles"])
     style_ids = [s.get("id") for s in styles.get("styles", []) if s.get("id")]
     if not style_ids:
-        style_ids = ["forest", "aurora", "gradient", "neon", "pixel", "eink", "flip", "smart", "led"]
+        style_ids = ["forest", "aurora", "gradient", "neon", "pixel", "eink", "flip", "smart", "led", "aquarium"]
     MQTT_DISCOVERY_SENT_FOR = ",".join(style_ids)
 
     def pub(topic, obj):
@@ -1413,7 +1413,8 @@ STYLE_CN_ALIAS = {
     "森系绿植": "forest", "极光幻境": "aurora", "渐变圆体": "gradient",
     "霓虹渐变": "neon", "像素点阵": "pixel", "墨水屏": "eink",
     "翻页时钟": "flip", "渐变手表": "smart", "LED 表盘": "led",
-    "LED表盘": "led",
+    "LED表盘": "led", "电子鱼缸": "aquarium", "深海鱼缸": "aquarium",
+    "鱼缸": "aquarium",
 }
 
 
