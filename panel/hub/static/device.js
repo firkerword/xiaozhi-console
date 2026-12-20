@@ -61,6 +61,27 @@
     el.disabled = !!on;
     if(text) el.textContent = text;
   }
+  (function initPluginHelpTip(){
+    var tip = null, active = null;
+    function ensureTip(){ if(tip) return tip; tip = document.createElement('div'); tip.className = 'plugin-tip'; document.body.appendChild(tip); return tip; }
+    function show(el){
+      var txt = el.getAttribute('data-plugin-tip') || ''; if(!txt) return;
+      var t = ensureTip(); t.textContent = txt; t.style.display = 'block';
+      var r = el.getBoundingClientRect();
+      var w = Math.min(260, Math.max(160, window.innerWidth - 16));
+      t.style.maxWidth = w + 'px';
+      t.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + 'px';
+      var top = r.bottom + 6;
+      if(top + t.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - t.offsetHeight - 6);
+      t.style.top = top + 'px';
+      active = el;
+    }
+    function hide(){ if(tip) tip.style.display = 'none'; active = null; }
+    document.addEventListener('mouseover', function(e){ var el = e.target && e.target.closest ? e.target.closest('.plugin-help') : null; if(el) show(el); });
+    document.addEventListener('mouseout', function(e){ var el = e.target && e.target.closest ? e.target.closest('.plugin-help') : null; if(el && (!e.relatedTarget || !el.contains(e.relatedTarget))) hide(); });
+    document.addEventListener('click', function(e){ var el = e.target && e.target.closest ? e.target.closest('.plugin-help') : null; if(el){ e.preventDefault(); e.stopPropagation(); if(active === el) hide(); else show(el); } else if(active){ hide(); } });
+    window.addEventListener('scroll', hide, true);
+  })();
   function fmtSize(n){
     n = Number(n || 0);
     if(n < 1024) return n + ' B';
@@ -423,8 +444,8 @@
             : '<button class="btn sm' + (on ? '' : ' primary') + '" data-eyes-apply="' + pk.id + '" type="button"' + (on || !has ? ' disabled' : '') + '>' + (on ? '使用中' : (has ? '切换' : '未安装')) + '</button>';
           var delBtn = (pk.id !== '' && has) ? '<button class="btn sm danger" data-eyes-delete="' + pk.id + '" type="button">删除</button>' : '';
           return '<div style="background:rgba(6,11,21,.55);border:1px solid ' + (on ? 'var(--accent)' : 'var(--line2, rgba(255,255,255,.12))') + ';border-radius:10px;padding:8px;min-width:0">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '</div>' +
-            '<div class="hint" style="margin-bottom:6px">' + esc(pk.desc) + '</div><div style="display:flex;gap:6px;flex-wrap:wrap">' + btn + delBtn + '</div></div>';
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px"><b style="font-size:12px">' + esc(pk.name) + '</b>' + (on ? pill('当前','ok') : (has ? pill('可用','muted') : pill('未安装','warn'))) + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(pk.desc || pk.name) + '" aria-label="风格说明">?</button></div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap">' + btn + delBtn + '</div></div>';
         }).join('');
         var curName = curStyle === 'karen' ? '凯伦像素眼' : (curStyle === 'oled' ? 'OLED 灵动大眼' : '原厂动画');
         extra = '<div class="plugin-detail">当前风格：<b>' + esc(curName) + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
@@ -448,10 +469,7 @@
         extra += renderAlarmSection(alarmDoc);
       }
       if(p.name === 'wakecfg' && wake && wake.available !== false && wake.main_word !== undefined){
-        extra += '<div class="plugin-detail plugin-settings">' +
-          '<div class="hint" style="margin-bottom:8px;line-height:1.55">唤醒词使用小写拼音（空格分词）；修改后需重启设备生效，不确定时直接点「恢复默认」。</div>' +
-          wakeFormHtml('plgWake', wake) +
-          '</div>';
+        extra += '<div class="plugin-detail plugin-settings">' + wakeFormHtml('plgWake', wake) + '</div>';
       }
       if(p.name === 'battery' && batt && batt.voltage_uv > 0){
         var bv = (Number(batt.voltage_uv) / 1000000).toFixed(2) + ' V';
@@ -469,15 +487,16 @@
       if(p.name === 'demo'){
         extraBtns += '<button class="btn sm" data-demo-safe="1" type="button">安全检测</button><button class="btn sm primary" data-demo-test="1" type="button">完整自检</button>';
         extra += '<div class="plugin-detail plugin-settings" id="demoTestPanel">' +
-          '<div class="hint" style="margin-bottom:6px;line-height:1.55">插件框架自检：检查插件进程、ping 通信、POST echo 回显与崩溃自动恢复。「完整自检」会故意让演示插件崩溃一次（仅重启 demo 插件，不影响其他插件和设置）。</div>' +
           '<div class="hint" style="display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums"><span id="demoTestState" style="color:var(--dim)">尚未检测</span><span id="demoTestTime">--:--:--</span></div>' +
           '<div class="demo-diag"><div class="diag-items" id="demoDiagList"></div></div></div>';
       }
       if(p.name === 'files') extraBtns += '<button class="btn sm primary" data-open-tab="files" type="button">进入</button>';
       if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
+      var tipText = meta.desc || '设备插件';
+      if(p.name === 'demo') tipText += '。安全检测只检查在线/ping/echo；完整自检会让 demo 插件崩溃一次验证自动恢复（仅重启 demo，不影响其他插件和设置）。';
+      if(p.name === 'wakecfg') tipText += '。唤醒词使用小写拼音（空格分词），修改后需重启设备生效；不确定时点「恢复默认」。';
       return '<div class="plugin-card">' +
-        '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '</h3>' +
-        '<div class="plugin-meta">' + esc(meta.desc) + '</div>' +
+        '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(tipText) + '" aria-label="插件说明">?</button></h3>' +
         '<div class="plugin-tags">' +
           (p.pid ? '<span class="pill muted">PID ' + esc(p.pid) + '</span>' : '') +
           (p.mem_kb ? '<span class="pill muted">' + esc(p.mem_kb) + ' KB</span>' : '') +
