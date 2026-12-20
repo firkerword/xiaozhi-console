@@ -1409,15 +1409,19 @@
         '<td class="num">' + (f.is_dir ? '' : '<button class="btn sm danger" data-del-file="' + esc(full) + '" type="button">删除</button>') + '</td>' +
       '</tr>';
     }).join('');
+    var spaceHint = (data.free_kb != null)
+      ? ('可用 ' + fmtSize(Number(data.free_kb) * 1024) + ' / 总计 ' + fmtSize(Number(data.total_kb || 0) * 1024) + (data.truncated ? ' · 列表已截断' : ''))
+      : '仅允许 /var/upgrade 等安全目录';
     var body = sectionBody();
     body.innerHTML =
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>设备文件</h2><span class="hint">仅允许 /var/upgrade 等安全目录</span></div>' +
+        '<div class="card-head"><h2>设备文件</h2><span class="hint">' + esc(spaceHint) + '</span></div>' +
         '<div class="inline-actions" style="margin-bottom:12px">' +
           '<input id="devFilePath" type="text" value="' + esc(state.filesPath) + '" style="flex:1 1 240px;min-width:0;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:9px 11px;font-size:13px;outline:none">' +
           '<button class="btn sm primary" id="devFileGo" type="button">前往</button>' +
           '<button class="btn sm" id="devFileUp" type="button">上一级</button>' +
           '<button class="btn sm ghost" id="devFileRefresh" type="button">刷新</button>' +
+          '<button class="btn sm" id="devFileCleanup" type="button">清理垃圾文件</button>' +
         '</div>' +
         '<div class="inline-actions" style="margin-bottom:12px">' +
           '<input id="devFileInput" type="file" style="font-size:12px;color:var(--dim)">' +
@@ -1435,10 +1439,24 @@
       goto(i > 0 ? p.slice(0, i) : '/');
     });
     bind('devFileRefresh', function(){ renderActive(); });
+    bind('devFileCleanup', async function(){
+      if(!confirm('确定清理设备垃圾文件？将清理旧版残留/临时文件，并裁剪超大日志。')) return;
+      var btn = $('devFileCleanup'); busyBtn(btn, true, '清理中…');
+      try{
+        var cr = await panelApi('/api/files/cleanup', jsonOpts('POST', {}));
+        var cd = (cr && cr.data) || {};
+        if(!cr.ok || cd.error) throw new Error(cd.error || ('HTTP ' + cr.status));
+        var bytes = Math.max(0, Number(cd.cleaned_bytes) || 0);
+        var freed = bytes >= 1048576 ? (bytes / 1048576).toFixed(2) + ' MB' : (bytes / 1024).toFixed(1) + ' KB';
+        toast('清理完成，释放 ' + freed);
+        renderActive();
+      }catch(e){ busyBtn(btn, false, '清理垃圾文件'); toast('清理失败：' + e.message); }
+    });
     bind('devFileUpload', async function(){
       var inp = $('devFileInput'), btn = $('devFileUpload');
       if(!inp || !inp.files || !inp.files.length){ toast('请先选择文件'); return; }
       var file = inp.files[0];
+      if(files.some(function(f){ return !f.is_dir && f.name === file.name; }) && !confirm('当前目录已存在同名文件「' + file.name + '」，确定覆盖吗？')) return;
       var fd = new FormData();
       fd.append('file', file, file.name);
       busyBtn(btn, true, '上传中…');
@@ -1579,10 +1597,15 @@
         '<td><div class="inline-actions" style="gap:5px;flex-wrap:nowrap">' + btns + '</div></td>' +
       '</tr>';
     }).join('');
+    var memHint = '';
+    if(data.mem_total_kb){
+      var usedKb = Math.max(0, Number(data.mem_total_kb) - Number(data.mem_available_kb || data.mem_free_kb || 0));
+      memHint = ' · 内存 ' + fmtSize(usedKb * 1024) + ' / ' + fmtSize(Number(data.mem_total_kb) * 1024);
+    }
     var body = sectionBody();
     body.innerHTML =
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>设备进程</h2><div class="inline-actions"><span class="hint">按内存占用排序 · ' + procs.length + ' 个 · 可控进程支持启动/停止/重启</span><button class="btn sm ghost" id="devProcRefresh" type="button">刷新</button></div></div>' +
+        '<div class="card-head"><h2>设备进程</h2><div class="inline-actions"><span class="hint">按内存占用排序 · ' + procs.length + ' 个' + memHint + ' · 可控进程支持启动/停止/重启</span><button class="btn sm ghost" id="devProcRefresh" type="button">刷新</button></div></div>' +
         '<div class="table-wrap"><table class="dev-table"><thead><tr><th>进程</th><th style="text-align:right">PID</th><th style="text-align:right">内存</th><th>状态</th><th>分类</th><th>说明</th><th>操作</th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="7" style="color:var(--dim);text-align:center;padding:18px">暂无进程数据</td></tr>') +
         '</tbody></table></div>' +
@@ -1594,18 +1617,20 @@
         var name = btn.getAttribute('data-proc-name');
         var cat = btn.getAttribute('data-proc-cat') || '';
         var actLabel = action === 'stop' ? '停止' : (action === 'restart' ? '重启' : '启动');
-        var warn = (action !== 'start' && (cat === '核心' || cat === '系统')) ? '\n\n该进程属于核心/系统进程，操作可能影响设备功能，请再次确认。' : '';
-        if(action !== 'start' && !confirm('确定' + actLabel + '进程「' + name + '」？' + warn)) return;
+        var isCritical = (action !== 'start' && (cat === '核心' || cat === '系统'));
+        var warn = isCritical ? '\n\n该进程属于核心/系统进程，操作可能影响设备功能，请再次确认。' : '';
+        if(!confirm('确定' + actLabel + '进程「' + name + '」？' + warn)) return;
+        if(isCritical && !confirm('再次确认：' + actLabel + '核心/系统进程「' + name + '」？')) return;
         var oldText = btn.textContent;
         busyBtn(btn, true, '处理中…');
         var rr = await panelApi('/api/processes/control', jsonOpts('POST', {name:name, action:action}));
-        if(rr.ok && rr.data && !rr.data.error){
+        if(rr.ok && rr.data && !rr.data.error && rr.data.ok !== false){
           toast('已发送' + actLabel + '指令');
           await new Promise(function(resolve){ setTimeout(resolve, 600); });
           renderActive();
         }else{
           busyBtn(btn, false, oldText);
-          toast('操作失败：' + ((rr.data && rr.data.error) || '未知错误'));
+          toast('操作失败：' + ((rr.data && rr.data.error) || (rr.data && ('rc=' + rr.data.rc)) || '未知错误'));
         }
       });
     });
