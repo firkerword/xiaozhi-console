@@ -37,6 +37,8 @@
   };
 
   var ALARM_HOLIDAYS = [
+    ['春节','CN:chunjie'], ['元宵节','CN:yuanxiao'], ['清明节','CN:qingming'], ['端午节','CN:duanwu'],
+    ['中秋节','CN:zhongqiu'], ['除夕','CN:chuxi'],
     ['元旦','01-01'], ['情人节','02-14'], ['妇女节','03-08'], ['植树节','03-12'],
     ['劳动节','05-01'], ['青年节','05-04'], ['儿童节','06-01'], ['建党节','07-01'],
     ['建军节','08-01'], ['教师节','09-10'], ['国庆节','10-01'], ['平安夜','12-24'], ['圣诞节','12-25']
@@ -310,7 +312,11 @@
         return it.enabled ? ('剩余 ' + String(Math.floor(rem / 60)).padStart(2, '0') + ':' + String(rem % 60).padStart(2, '0')) : '已结束';
       }
       if(it.kind === 'reminder') return (it.date || '') + ' ' + (it.time || '');
-      if(it.kind === 'annual') return '每年 ' + (it.date || '') + ' ' + (it.time || '');
+      if(it.kind === 'annual'){
+        var ad = String(it.date || '');
+        if(ad.indexOf('CN:') === 0) return '每年 ' + (it.title || ad.slice(3)) + ' ' + (it.time || '') + '（农历/节气）';
+        return '每年 ' + ad + ' ' + (it.time || '');
+      }
       if(Number(it.epoch) > 0){
         var d = new Date(Number(it.epoch) * 1000);
         return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + (it.time || '');
@@ -345,11 +351,10 @@
           '<label class="cfg-field alarm-f" data-kinds="countdown">倒计时（分钟）<input id="devAlarmMinutes" type="number" min="1" max="10080" value="10"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="reminder">提醒日期<input id="devAlarmDate" type="date"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="alarm">重复<select id="devAlarmDays"><option value="127">每天</option><option value="62">工作日</option><option value="65">周末</option><option value="0">仅一次</option></select></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="annual">选择节日<select id="devAlarmHoliday"><option value="">自定义</option>' + ALARM_HOLIDAYS.map(function(h){ return '<option value="' + h[0] + '|' + h[1] + '">' + esc(h[0]) + '（' + h[1] + '）</option>'; }).join('') + '</select></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="annual" id="devAlarmMDRow">自定义月-日<input id="devAlarmMD" type="text" placeholder="10-01"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="annual">选择节日<select id="devAlarmHoliday"><option value="">自定义</option>' + ALARM_HOLIDAYS.map(function(h){ var lbl = esc(h[0]) + (h[1].indexOf('CN:') === 0 ? '（中国节日）' : '（' + h[1] + '）'); return '<option value="' + esc(h[0] + '|' + h[1]) + '">' + lbl + '</option>'; }).join('') + '</select></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="annual" id="devAlarmMDRow">自定义月-日（仅选自定义时填写）<input id="devAlarmMD" type="text" placeholder="10-01"></label>' +
         '</div>' +
         '<div class="inline-actions" style="margin-top:8px"><button class="btn sm primary" id="devAlarmSave" type="button">添加定时</button>' +
-          '<button class="btn sm" id="devAlarmPomo" type="button">开始番茄钟 25 分钟</button>' +
           '<button class="btn sm ghost" id="devAlarmReset" type="button">清空编辑</button>' +
           '<span class="hint" id="devAlarmHint">语音说“设一个明天早上7点的闹钟”“倒计时10分钟”即可添加</span></div>' +
         '<div class="alarm-list">' + (rows || '<div class="hint" style="padding:4px 2px">暂无定时，添加一个闹钟或倒计时吧</div>') + '</div>' +
@@ -717,13 +722,6 @@
         syncAlarmFields();
       });
       bind('devAlarmReset', resetAlarmForm);
-      bind('devAlarmPomo', async function(){
-        try{
-          var r = await panelApi('/api/plugin/alarm/add', jsonOpts('POST', {kind:'countdown', title:'番茄钟', minutes:25}));
-          if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || '添加失败');
-          toast('番茄钟已开始：25 分钟'); renderActive();
-        }catch(e){ toast('添加失败：' + e.message); }
-      });
       bind('devAlarmSave', async function(){
         var btn = $('devAlarmSave'); var kind = kindSel.value;
         var payload = { kind: kind, title: ($('devAlarmTitle').value || '').trim() };
@@ -794,8 +792,9 @@
             if(hsel){
               hsel.value = '';
               for(var hi = 0; hi < ALARM_HOLIDAYS.length; hi++){
-                if(ALARM_HOLIDAYS[hi][0] === it.title && ALARM_HOLIDAYS[hi][1] === it.date){ hsel.value = it.title + '|' + it.date; break; }
+                if(ALARM_HOLIDAYS[hi][1] === it.date){ hsel.value = ALARM_HOLIDAYS[hi][0] + '|' + ALARM_HOLIDAYS[hi][1]; break; }
               }
+              syncAlarmFields();
             }
           }
           else { $('devAlarmDays').value = [127, 62, 65, 0].indexOf(it.days) >= 0 ? String(it.days) : '127'; }
