@@ -7,7 +7,9 @@ xclock-hub — 智伴 1X 待机时钟 xclock 的轻量控制/监控中心
 - 代理设备 xclock 的 Web API（:8090），供手机/平板/HAOS iframe 使用
 - 可选 MQTT Discovery：接入 Home Assistant OS，自动发现实体
 """
+import asyncio
 import concurrent.futures
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -1618,6 +1620,163 @@ def _mcp_process_message(msg):
 MCP_SSE_SESSIONS = {}
 
 
+# ---------------- 闹钟内容语音播报（服务端 TTS，不占设备存储） ----------------
+# 设备端只保存 tts_base 地址，到点按标题请求 :8095/tts?text=... 拉取 16kHz 32kbps MP3（缓存于 /data）。
+_XCLOCK_PARSED = urlparse(XCLOCK_URL)
+_DEVICE_HOST_FOR_TTS = _XCLOCK_PARSED.hostname or os.environ.get("XIAOZHI_DEVICE_HOST", "").strip()
+_XWEBD_PORT_FOR_TTS = int(OPTS.get("xwebd_port") or os.environ.get("XIAOZHI_XWEBD_PORT") or 8080)
+TTS_DIR = os.path.join("/data" if os.path.isdir("/data") else tempfile.gettempdir(), "alarm_tts")
+TTS_VOICES = ("zh-CN-XiaoxiaoNeural", "zh-CN-XiaoyiNeural")
+TTS_LOCK = threading.Lock()
+
+
+def _tts_cache_path(text):
+    key = hashlib.sha1(("v2|" + "|".join(TTS_VOICES) + "|" + text).encode("utf-8")).hexdigest()
+    return os.path.join(TTS_DIR, key + ".mp3")
+
+
+async def _edge_tts_save(text, voice, path):
+    import edge_tts
+    comm = edge_tts.Communicate(text, voice, rate="+0%", volume="+0%")
+    await comm.save(path)
+
+
+def tts_get_mp3(text):
+    """按文本生成/读取缓存 MP3，返回本地文件路径；失败返回 None。"""
+    text = (text or "").strip()
+    if not text:
+        return None
+    text = text[:90]
+    os.makedirs(TTS_DIR, exist_ok=True)
+    path = _tts_cache_path(text)
+    if os.path.exists(path) and os.path.getsize(path) > 200:
+        return path
+    with TTS_LOCK:
+        if os.path.exists(path) and os.path.getsize(path) > 200:
+            return path
+        raw = path + ".raw.mp3"
+        conv = path + ".tmp.mp3"
+        try:
+            for voice in TTS_VOICES:
+                try:
+                    if os.path.exists(raw):
+                        os.remove(raw)
+                    async def _run(v=voice):
+                        await asyncio.wait_for(_edge_tts_save(text, v, raw), timeout=15)
+                    asyncio.run(_run())
+                except Exception as e:
+                    log("tts voice %s failed: %s" % (voice, str(e)[:120]))
+                if os.path.exists(raw) and os.path.getsize(raw) > 200:
+                    break
+            if not os.path.exists(raw) or os.path.getsize(raw) <= 200:
+                return None
+            ffmpeg_ok = False
+            try:
+                if os.path.exists(conv):
+                    os.remove(conv)
+                subprocess.run(
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", raw,
+                     "-ar", "16000", "-ac", "1", "-codec:a", "libmp3lame", "-b:a", "32k", conv],
+                    timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                ffmpeg_ok = os.path.exists(conv) and os.path.getsize(conv) > 200
+            except Exception as e:
+                log("tts ffmpeg failed: %s" % str(e)[:120])
+            if ffmpeg_ok:
+                os.replace(conv, path)
+            else:
+                # 没有 ffmpeg 时退回原始 edge-tts MP3（仍可播放）
+                os.replace(raw, path)
+            log("tts generated len=%d size=%d" % (len(text), os.path.getsize(path)))
+            return path
+        except Exception as e:
+            log("tts error: %s" % str(e)[:160])
+            return None
+        finally:
+            for p in (raw, conv):
+                try:
+                    if os.path.exists(p):
+                        os.remove(p)
+                except OSError:
+                    pass
+
+
+def _detect_alarm_tts_base():
+    override = str(OPTS.get("alarm_tts_base") or os.environ.get("ALARM_TTS_BASE") or "").strip()
+    if override:
+        return override.rstrip("/")
+    # 1) HA Supervisor 主机网络接口（拿到宿主机局域网 IP）
+    if SUPERVISOR_TOKEN:
+        try:
+            req = urllib.request.Request(
+                "http://supervisor/network/info",
+                headers={"Authorization": "Bearer " + SUPERVISOR_TOKEN})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                data = json.loads(r.read().decode("utf-8", "replace"))
+            d = data.get("data", data) if isinstance(data, dict) else {}
+            cands = []
+            for it in (d.get("interfaces") or []):
+                if not isinstance(it, dict):
+                    continue
+                ipv4 = it.get("ipv4") or {}
+                if not ipv4.get("enabled", True):
+                    continue
+                addrs = ipv4.get("address") or []
+                if isinstance(addrs, str):
+                    addrs = [addrs]
+                for a in addrs:
+                    ip = str(a).split("/")[0]
+                    try:
+                        ipaddress.ip_address(ip)
+                    except Exception:
+                        continue
+                    if ip.startswith("127.") or ip.startswith("169.254.") or ip.startswith("172.17."):
+                        continue
+                    cands.append(ip)
+            for ip in cands:
+                if ip.startswith("192.168.") or ip.startswith("10."):
+                    return "http://%s:%d/tts" % (ip, MCP_PORT)
+            for ip in cands:
+                if not ip.startswith("172."):
+                    return "http://%s:%d/tts" % (ip, MCP_PORT)
+            if cands:
+                return "http://%s:%d/tts" % (cands[0], MCP_PORT)
+        except Exception as e:
+            log("tts lan detect (supervisor) failed: %s" % str(e)[:120])
+    # 2) 用访问设备的本地源地址推断
+    try:
+        if _DEVICE_HOST_FOR_TTS:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect((_DEVICE_HOST_FOR_TTS, _XWEBD_PORT_FOR_TTS))
+            ip = s.getsockname()[0]
+            s.close()
+            if ip and not ip.startswith("127."):
+                return "http://%s:%d/tts" % (ip, MCP_PORT)
+    except Exception:
+        pass
+    return ""
+
+
+def alarm_tts_sync_loop():
+    """把 HA 控制台 TTS 地址同步到设备闹钟插件配置（tts_base），设备到点即可拉取内容语音。"""
+    last = ""
+    while True:
+        try:
+            base = _detect_alarm_tts_base()
+            if base and _DEVICE_HOST_FOR_TTS:
+                url = "http://%s:%d/api/plugin/alarm/config" % (_DEVICE_HOST_FOR_TTS, _XWEBD_PORT_FOR_TTS)
+                req = urllib.request.Request(
+                    url, data=json.dumps({"tts_base": base}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    r.read()
+                if base != last:
+                    log("alarm tts_base synced -> %s" % base)
+                    last = base
+        except Exception:
+            pass
+        time.sleep(30 if last else 5)
+
+
 class MCPHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "xclock-mcp/1.0"
@@ -1744,6 +1903,34 @@ class MCPHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json(500, {"ok": False, "error": str(e)})
             return
+        if path == "/tts":
+            qs = parse_qs(parsed.query)
+            text = (qs.get("text") or [""])[0]
+            if not text.strip() or len(text) > 120:
+                self._json(400, {"ok": False, "error": "text required"})
+                return
+            mp3_path = None
+            try:
+                mp3_path = tts_get_mp3(text)
+            except Exception as e:
+                log("tts endpoint error: %s" % str(e)[:160])
+            if not mp3_path or not os.path.exists(mp3_path):
+                self._json(502, {"ok": False, "error": "tts unavailable"})
+                return
+            try:
+                with open(mp3_path, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception:
+                pass
+            self.close_connection = True
+            return
         if path == "/health":
             self._json(200, {"ok": True, "service": "xclock-mcp", "ha_bridge": bool(HA_API_BASE and HA_AUTH)})
             return
@@ -1780,6 +1967,7 @@ def main():
         refresh_dashboard()
     threading.Thread(target=poll_loop, daemon=True).start()
     threading.Thread(target=run_mcp_server, daemon=True).start()
+    threading.Thread(target=alarm_tts_sync_loop, daemon=True).start()
     start_mqtt()
     httpd = ThreadingHTTPServer(("0.0.0.0", HUB_PORT), HubHandler)
     try:

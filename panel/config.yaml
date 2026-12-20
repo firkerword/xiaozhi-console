@@ -1,5 +1,5 @@
 name: "小智控制台（时钟 · 微聊 · 设备管理）"
-version: "1.0.65"
+version: "1.0.66"
 slug: "xiaozhi_console"
 description: "统一控制台：概览/时钟/微聊/插件表情包/助手/文件/日志/进程/系统，全部一级分类不再套娃"
 url: "https://github.com/firkerword/xiaozhi-console"
@@ -35,6 +35,7 @@ options:
   mqtt_pass: ""
   ha_weather_entity: "weather.forecast_home"
   ha_sensors: ""
+  alarm_tts_base: ""
 schema:
   xclock_url: url
   device_host: str
@@ -49,4 +50,5 @@ schema:
   mqtt_pass: password?
   ha_weather_entity: str?
   ha_sensors: str?
+  alarm_tts_base: str?
 backup: cold
