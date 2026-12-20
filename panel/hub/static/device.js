@@ -339,14 +339,14 @@
         '<div class="plugin-set-row"><span>使用自定义提示音（' + (customExists ? '已上传 alarm_custom.wav' : '未上传 alarm_custom.wav') + '）</span><input id="devAlarmCustom" class="dev-switch" type="checkbox"' + (customOn ? ' checked' : '') + '></div>' +
         '<div class="hint" style="margin:2px 0 4px">自定义提示音：在文件管理把 16-bit PCM WAV 上传为 /var/upgrade/alarm_custom.wav 后打开上面的开关</div>' +
         '<div class="dev-form-grid" style="margin-top:8px">' +
-          '<label class="cfg-field">类型<select id="devAlarmKind"><option value="alarm">闹钟</option><option value="countdown">倒计时</option><option value="reminder">定时提醒</option><option value="annual">节日提醒</option></select></label>' +
-          '<label class="cfg-field">名称<input id="devAlarmTitle" type="text" placeholder="例如 起床 / 喝水 / 国庆节"></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="alarm,reminder,annual">时间<input id="devAlarmTime" type="time" value="07:30"></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="countdown">分钟<input id="devAlarmMinutes" type="number" min="1" max="10080" value="10"></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="reminder">日期<input id="devAlarmDate" type="date"></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="annual">选择节日<select id="devAlarmHoliday"><option value="">自定义</option>' + ALARM_HOLIDAYS.map(function(h){ return '<option value="' + h[0] + '|' + h[1] + '">' + esc(h[0]) + '（' + h[1] + '）</option>'; }).join('') + '</select></label>' +
-          '<label class="cfg-field alarm-f" data-kinds="annual">月-日<input id="devAlarmMD" type="text" placeholder="10-01"></label>' +
+          '<label class="cfg-field">类型<select id="devAlarmKind"><option value="alarm">闹钟</option><option value="countdown">倒计时</option><option value="reminder">定时/日程提醒</option><option value="annual">节日提醒</option></select></label>' +
+          '<label class="cfg-field">名称<input id="devAlarmTitle" type="text" placeholder="例如 起床 / 喝水"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="alarm,reminder">时间<input id="devAlarmTime" type="time" value="07:30"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="countdown">倒计时（分钟）<input id="devAlarmMinutes" type="number" min="1" max="10080" value="10"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="reminder">提醒日期<input id="devAlarmDate" type="date"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="alarm">重复<select id="devAlarmDays"><option value="127">每天</option><option value="62">工作日</option><option value="65">周末</option><option value="0">仅一次</option></select></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="annual">选择节日<select id="devAlarmHoliday"><option value="">自定义</option>' + ALARM_HOLIDAYS.map(function(h){ return '<option value="' + h[0] + '|' + h[1] + '">' + esc(h[0]) + '（' + h[1] + '）</option>'; }).join('') + '</select></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="annual" id="devAlarmMDRow">自定义月-日<input id="devAlarmMD" type="text" placeholder="10-01"></label>' +
         '</div>' +
         '<div class="inline-actions" style="margin-top:8px"><button class="btn sm primary" id="devAlarmSave" type="button">添加定时</button>' +
           '<button class="btn sm" id="devAlarmPomo" type="button">开始番茄钟 25 分钟</button>' +
@@ -663,9 +663,18 @@
       if(!kindSel) return;
       function syncAlarmFields(){
         var k = kindSel.value;
+        var hol = $('devAlarmHoliday');
+        var annualCustom = k === 'annual' && (!hol || !hol.value);
         body.querySelectorAll('.alarm-f').forEach(function(el){
-          el.hidden = (el.getAttribute('data-kinds') || '').split(',').indexOf(k) < 0;
+          var show = (el.getAttribute('data-kinds') || '').split(',').indexOf(k) >= 0;
+          if(el.id === 'devAlarmMDRow') show = show && annualCustom;
+          el.hidden = !show;
         });
+        var titleEl = $('devAlarmTitle');
+        if(titleEl){
+          titleEl.placeholder = k === 'countdown' ? '例如 番茄钟 / 煮面' :
+            (k === 'reminder' ? '例如 吃药 / 开会' : (k === 'annual' ? '例如 国庆节 / 生日' : '例如 起床 / 喝水'));
+        }
       }
       function resetAlarmForm(){
         state.alarmEditId = null;
@@ -677,7 +686,8 @@
         var md = $('devAlarmMD'); if(md) md.value = '';
         var hs = $('devAlarmHoliday'); if(hs) hs.value = '';
         var sv = $('devAlarmSave'); if(sv) sv.textContent = '添加定时';
-        var hint = $('devAlarmHint'); if(hint) hint.textContent = '支持闹钟 / 倒计时 / 定时提醒 / 节日提醒';
+        var hint = $('devAlarmHint'); if(hint) hint.textContent = '按类型填写对应设置项，其他无关项会自动隐藏';
+        syncAlarmFields();
       }
       kindSel.addEventListener('change', syncAlarmFields);
       syncAlarmFields();
@@ -697,11 +707,14 @@
       bindAlarmCfg('devAlarmCustom', 'custom_chime_enable', '自定义提示音');
       var holSel = $('devAlarmHoliday');
       if(holSel) holSel.addEventListener('change', function(){
-        var v = holSel.value; if(!v) return;
-        var parts = v.split('|');
-        var tEl = $('devAlarmTitle'), mdEl = $('devAlarmMD');
-        if(tEl) tEl.value = parts[0] || '';
-        if(mdEl) mdEl.value = parts[1] || '';
+        var v = holSel.value;
+        if(v){
+          var parts = v.split('|');
+          var tEl = $('devAlarmTitle'), mdEl = $('devAlarmMD');
+          if(tEl) tEl.value = parts[0] || '';
+          if(mdEl) mdEl.value = parts[1] || '';
+        }
+        syncAlarmFields();
       });
       bind('devAlarmReset', resetAlarmForm);
       bind('devAlarmPomo', async function(){
@@ -716,7 +729,18 @@
         var payload = { kind: kind, title: ($('devAlarmTitle').value || '').trim() };
         if(kind === 'countdown') payload.minutes = Number($('devAlarmMinutes').value);
         else if(kind === 'reminder'){ payload.date = $('devAlarmDate').value; payload.time = $('devAlarmTime').value; }
-        else if(kind === 'annual'){ payload.date = ($('devAlarmMD').value || '').trim(); payload.time = $('devAlarmTime').value; }
+        else if(kind === 'annual'){
+          var hsel = $('devAlarmHoliday');
+          var hv = hsel ? hsel.value : '';
+          if(hv){
+            var hp = hv.split('|');
+            payload.date = hp[1];
+            if(!payload.title) payload.title = hp[0];
+          } else {
+            payload.date = ($('devAlarmMD').value || '').trim();
+          }
+          payload.time = $('devAlarmTime').value;
+        }
         else { payload.time = $('devAlarmTime').value; payload.days = Number($('devAlarmDays').value); }
         if(state.alarmEditId != null) payload.id = state.alarmEditId;
         busyBtn(btn, true, '保存中…');
