@@ -36,6 +36,12 @@
     eyes: { cn: '表情包管理', desc: '眼睛表情包风格切换（原厂动画 / 凯伦像素眼 / OLED 灵动大眼）' }
   };
 
+  var ALARM_HOLIDAYS = [
+    ['元旦','01-01'], ['情人节','02-14'], ['妇女节','03-08'], ['植树节','03-12'],
+    ['劳动节','05-01'], ['青年节','05-04'], ['儿童节','06-01'], ['建党节','07-01'],
+    ['建军节','08-01'], ['教师节','09-10'], ['国庆节','10-01'], ['平安夜','12-24'], ['圣诞节','12-25']
+  ];
+
   function panelApi(path, opts){
     var full = 'panel' + path;
     return api(full, opts);
@@ -334,6 +340,7 @@
           '<label class="cfg-field alarm-f" data-kinds="alarm,reminder,annual">时间<input id="devAlarmTime" type="time" value="07:30"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="countdown">分钟<input id="devAlarmMinutes" type="number" min="1" max="10080" value="10"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="reminder">日期<input id="devAlarmDate" type="date"></label>' +
+          '<label class="cfg-field alarm-f" data-kinds="annual">选择节日<select id="devAlarmHoliday"><option value="">自定义</option>' + ALARM_HOLIDAYS.map(function(h){ return '<option value="' + h[0] + '|' + h[1] + '">' + esc(h[0]) + '（' + h[1] + '）</option>'; }).join('') + '</select></label>' +
           '<label class="cfg-field alarm-f" data-kinds="annual">月-日<input id="devAlarmMD" type="text" placeholder="10-01"></label>' +
           '<label class="cfg-field alarm-f" data-kinds="alarm">重复<select id="devAlarmDays"><option value="127">每天</option><option value="62">工作日</option><option value="65">周末</option><option value="0">仅一次</option></select></label>' +
         '</div>' +
@@ -664,6 +671,7 @@
         $('devAlarmDays').value = '127';
         var dEl = $('devAlarmDate'); if(dEl) dEl.value = '';
         var md = $('devAlarmMD'); if(md) md.value = '';
+        var hs = $('devAlarmHoliday'); if(hs) hs.value = '';
         var sv = $('devAlarmSave'); if(sv) sv.textContent = '添加定时';
         var hint = $('devAlarmHint'); if(hint) hint.textContent = '支持闹钟 / 倒计时 / 定时提醒 / 节日提醒';
       }
@@ -682,6 +690,14 @@
       }
       bindAlarmCfg('devAlarmVoice', 'voice_enable', '闹钟语音播报');
       bindAlarmCfg('devAlarmChime', 'chime_enable', '响铃提示音');
+      var holSel = $('devAlarmHoliday');
+      if(holSel) holSel.addEventListener('change', function(){
+        var v = holSel.value; if(!v) return;
+        var parts = v.split('|');
+        var tEl = $('devAlarmTitle'), mdEl = $('devAlarmMD');
+        if(tEl) tEl.value = parts[0] || '';
+        if(mdEl) mdEl.value = parts[1] || '';
+      });
       bind('devAlarmReset', resetAlarmForm);
       bind('devAlarmPomo', async function(){
         try{
@@ -743,7 +759,16 @@
             var now = (alarmDoc && alarmDoc.now) || Math.floor(Date.now() / 1000);
             $('devAlarmMinutes').value = Math.max(1, Math.round(Math.max(0, Number(it.epoch || 0) - now) / 60) || 10);
           } else if(it.kind === 'reminder'){ $('devAlarmDate').value = it.date || ''; }
-          else if(it.kind === 'annual'){ $('devAlarmMD').value = it.date || ''; }
+          else if(it.kind === 'annual'){
+            $('devAlarmMD').value = it.date || '';
+            var hsel = $('devAlarmHoliday');
+            if(hsel){
+              hsel.value = '';
+              for(var hi = 0; hi < ALARM_HOLIDAYS.length; hi++){
+                if(ALARM_HOLIDAYS[hi][0] === it.title && ALARM_HOLIDAYS[hi][1] === it.date){ hsel.value = it.title + '|' + it.date; break; }
+              }
+            }
+          }
           else { $('devAlarmDays').value = [127, 62, 65, 0].indexOf(it.days) >= 0 ? String(it.days) : '127'; }
           syncAlarmFields();
           $('devAlarmSave').textContent = '保存修改';
