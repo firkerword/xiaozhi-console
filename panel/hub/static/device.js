@@ -67,6 +67,32 @@
     if(n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
     return (n / 1024 / 1024).toFixed(1) + ' MB';
   }
+  function wakeFormHtml(prefix, w){
+    var p = prefix || '';
+    function id(s){ return p + s; }
+    var hs = 'display:block;margin-top:4px;font-weight:400;font-size:11.5px';
+    return '<div class="dev-form-grid">' +
+      '<label class="cfg-field">主唤醒词（拼音）<input id="' + id('Main') + '" type="text" value="' + esc(w.main_word || '') + '" placeholder="zhi ban zhi ban" autocomplete="off"><span class="hint" style="' + hs + '">小写拼音、空格分词；默认 zhi ban zhi ban（智伴智伴）</span></label>' +
+      '<label class="cfg-field">主阈值（0~1）<input id="' + id('MainTh') + '" type="text" inputmode="decimal" value="' + esc(w.main_thresh || '') + '" placeholder="0.28" autocomplete="off"><span class="hint" style="' + hs + '">默认 0.28，越大约严格</span></label>' +
+      '<label class="cfg-field">自定义唤醒词（英文逗号分隔）<input id="' + id('Custom') + '" type="text" value="' + esc(w.custom_words || '') + '" placeholder="xiao zhi xiao zhi,ni hao xiao zhi" autocomplete="off"><span class="hint" style="' + hs + '">可留空；例：xiao zhi xiao zhi（小智小智）</span></label>' +
+      '<label class="cfg-field">自定义阈值（英文逗号分隔）<input id="' + id('CustomTh') + '" type="text" value="' + esc(w.custom_thresh || '') + '" placeholder="0.34,0.36" autocomplete="off"><span class="hint" style="' + hs + '">数量需与自定义唤醒词一一对应，每项 0~1</span></label>' +
+      '</div>' +
+      '<div class="inline-actions" style="margin-top:10px"><button class="btn sm primary" id="' + id('Save') + '" type="button">保存唤醒词</button><button class="btn sm" id="' + id('Reset') + '" type="button">恢复默认</button><span class="hint">保存后需重启设备生效</span></div>';
+  }
+  function validateWakeForm(mw, mt, cw, ct){
+    mw = (mw || '').trim(); mt = (mt || '').trim(); cw = (cw || '').trim(); ct = (ct || '').trim();
+    if(!/^[a-z]+(?: [a-z]+)*$/.test(mw)) return '主唤醒词只能是小写拼音字母和空格（如 zhi ban zhi ban）';
+    var mv = Number(mt); if(!mt || !isFinite(mv) || mv < 0 || mv > 1) return '主阈值必须是 0 到 1 之间的数字（如 0.28）';
+    if(cw){
+      var ws = cw.split(',').map(function(s){ return s.trim(); });
+      if(ws.length > 8) return '自定义唤醒词最多 8 个';
+      for(var i = 0; i < ws.length; i++) if(!/^[a-z]+(?: [a-z]+)*$/.test(ws[i])) return '自定义唤醒词只能是小写拼音字母和空格，并用英文逗号分隔';
+      var ts = ct ? ct.split(',').map(function(s){ return s.trim(); }) : [];
+      if(ts.length !== ws.length) return '自定义阈值数量必须与自定义唤醒词一致（当前 ' + ws.length + ' 个词、' + ts.length + ' 个阈值）';
+      for(var j = 0; j < ts.length; j++){ var v = Number(ts[j]); if(!ts[j] || !isFinite(v) || v < 0 || v > 1) return '自定义阈值必须是 0 到 1 之间的数字'; }
+    } else if(ct){ return '未填写自定义唤醒词时，自定义阈值请留空'; }
+    return '';
+  }
   function fmtUptime(s){
     s = Number(s || 0);
     var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -423,13 +449,8 @@
       }
       if(p.name === 'wakecfg' && wake && wake.available !== false && wake.main_word !== undefined){
         extra += '<div class="plugin-detail plugin-settings">' +
-          '<div class="plugin-set-grid">' +
-            '<label class="cfg-field">主唤醒词<input id="plgWakeMain" type="text" value="' + esc(wake.main_word || '') + '"></label>' +
-            '<label class="cfg-field">主阈值<input id="plgWakeMainTh" type="text" value="' + esc(wake.main_thresh || '') + '"></label>' +
-            '<label class="cfg-field">自定义唤醒词<input id="plgWakeCustom" type="text" value="' + esc(wake.custom_words || '') + '"></label>' +
-            '<label class="cfg-field">自定义阈值<input id="plgWakeCustomTh" type="text" value="' + esc(wake.custom_thresh || '') + '"></label>' +
-          '</div>' +
-          '<div class="inline-actions"><button class="btn sm primary" id="plgWakeSave" type="button">保存唤醒词</button><span class="hint">重启设备后生效</span></div>' +
+          '<div class="hint" style="margin-bottom:8px;line-height:1.55">唤醒词使用小写拼音（空格分词）；修改后需重启设备生效，不确定时直接点「恢复默认」。</div>' +
+          wakeFormHtml('plgWake', wake) +
           '</div>';
       }
       if(p.name === 'battery' && batt && batt.voltage_uv > 0){
@@ -446,8 +467,9 @@
       }
       var extraBtns = '';
       if(p.name === 'demo'){
-        extraBtns += '<button class="btn sm primary" data-demo-test="1" type="button">运行测试</button>';
+        extraBtns += '<button class="btn sm" data-demo-safe="1" type="button">安全检测</button><button class="btn sm primary" data-demo-test="1" type="button">完整自检</button>';
         extra += '<div class="plugin-detail plugin-settings" id="demoTestPanel">' +
+          '<div class="hint" style="margin-bottom:6px;line-height:1.55">插件框架自检：检查插件进程、ping 通信、POST echo 回显与崩溃自动恢复。「完整自检」会故意让演示插件崩溃一次（仅重启 demo 插件，不影响其他插件和设置）。</div>' +
           '<div class="hint" style="display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums"><span id="demoTestState" style="color:var(--dim)">尚未检测</span><span id="demoTestTime">--:--:--</span></div>' +
           '<div class="demo-diag"><div class="diag-items" id="demoDiagList"></div></div></div>';
       }
@@ -955,7 +977,7 @@
           summary(); stamp();
         }finally{
         state.demoBusy = false;
-        if(btn) busyBtn(btn, false, '运行测试');
+        if(btn) busyBtn(btn, false, '完整自检');
         }
       }
       async function autoRefresh(){
@@ -965,7 +987,13 @@
         state.demoBusy = true;
         try{ await runSafe(false); }catch(e){}finally{ state.demoBusy = false; }
       }
-      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ state.demoBusy = false; runAll(); }); });
+      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ if(state.demoBusy) return; runAll(); }); });
+      body.querySelectorAll('[data-demo-safe]').forEach(function(btn){ btn.addEventListener('click', async function(){
+        if(state.demoBusy) return;
+        state.demoBusy = true; busyBtn(btn, true, '检测中…');
+        try{ await runSafe(true); }catch(e){}
+        finally{ state.demoBusy = false; busyBtn(btn, false, '安全检测'); }
+      });});
       renderRows();
       state.demoBusy = true;
       runSafe(true).catch(function(){}).then(function(){ state.demoBusy = false; });
@@ -1019,14 +1047,29 @@
       else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
     });
     bind('plgWakeSave', async function(){
-      var b = $('plgWakeSave'); busyBtn(b, true, '保存中…');
-      var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', {
-        main_word:($('plgWakeMain').value||'').trim(), main_thresh:($('plgWakeMainTh').value||'').trim(),
-        custom_words:($('plgWakeCustom').value||'').trim(), custom_thresh:($('plgWakeCustomTh').value||'').trim()
-      }));
-      busyBtn(b, false, '保存唤醒词');
-      if(r.ok && r.data && r.data.ok !== false && !r.data.error) toast('唤醒词已保存，重启设备后生效');
-      else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+      var b = $('plgWakeSave');
+      var mw = ($('plgWakeMain').value || '').trim(), mt = ($('plgWakeMainTh').value || '').trim();
+      var cw = ($('plgWakeCustom').value || '').trim(), ct = ($('plgWakeCustomTh').value || '').trim();
+      var verr = validateWakeForm(mw, mt, cw, ct);
+      if(verr){ toast(verr); return; }
+      busyBtn(b, true, '保存中…');
+      try{
+        var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', {main_word:mw, main_thresh:mt, custom_words:cw, custom_thresh:ct}));
+        busyBtn(b, false, '保存唤醒词');
+        if(r.ok && r.data && r.data.ok !== false && !r.data.error){
+          toast(r.data.restart_required ? '唤醒词已保存，重启设备后生效' : '设置未变化');
+        } else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+      }catch(e){ busyBtn(b, false, '保存唤醒词'); toast('保存失败：' + e.message); }
+    });
+    bind('plgWakeReset', async function(){
+      if(!confirm('确定恢复默认唤醒词？\n主唤醒词：zhi ban zhi ban（智伴智伴）\n主阈值：0.28\n自定义唤醒词：清空\n保存后需重启设备生效。')) return;
+      var b = $('plgWakeReset'); busyBtn(b, true, '恢复中…');
+      try{
+        var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', {main_word:'zhi ban zhi ban', main_thresh:'0.28', custom_words:'', custom_thresh:''}));
+        busyBtn(b, false, '恢复默认');
+        if(r.ok && r.data && r.data.ok !== false && !r.data.error){ toast('已恢复默认唤醒词，重启设备后生效'); renderActive(); }
+        else toast('恢复失败：' + ((r.data && r.data.error) || '未知错误'));
+      }catch(e){ busyBtn(b, false, '恢复默认'); toast('恢复失败：' + e.message); }
     });
     var proxyModeSel = $('plgGhProxyMode'), proxyCustomRow = $('plgGhProxyCustomRow');
     function syncProxyCustomRow(){ if(proxyModeSel && proxyCustomRow) proxyCustomRow.style.display = proxyModeSel.value === 'custom' ? '' : 'none'; }
@@ -1189,13 +1232,8 @@
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>唤醒词设置</h2><span class="hint">' + (wakeOk ? '修改后需重启设备生效' : '未检测到 wakecfg 插件') + '</span></div>' +
         (wakeOk ?
-          '<div class="dev-form-grid">' +
-            '<label class="cfg-field">主唤醒词<input id="devWakeMain" type="text" value="' + esc(wake.main_word || '') + '"></label>' +
-            '<label class="cfg-field">主阈值<input id="devWakeMainTh" type="text" value="' + esc(wake.main_thresh || '') + '"></label>' +
-            '<label class="cfg-field">自定义唤醒词（逗号分隔）<input id="devWakeCustom" type="text" value="' + esc(wake.custom_words || '') + '"></label>' +
-            '<label class="cfg-field">自定义阈值（逗号分隔）<input id="devWakeCustomTh" type="text" value="' + esc(wake.custom_thresh || '') + '"></label>' +
-          '</div>' +
-          '<div class="inline-actions" style="margin-top:12px"><button class="btn sm primary" id="devWakeSave" type="button">保存唤醒词</button></div>'
+          '<div class="hint" style="margin-bottom:8px;line-height:1.55">默认主唤醒词 zhi ban zhi ban（智伴智伴）/ 阈值 0.28；不确定时可点「恢复默认」。自定义唤醒词使用小写拼音，多个用英文逗号分隔，阈值数量需一一对应。</div>' +
+          wakeFormHtml('devWake', wake)
           : '<div class="dev-banner warn">设备端未安装 wakecfg 插件，可在「插件」页安装。</div>') +
       '</div>';
     var volEl = $('devAsstVolume'), volOut = $('devAsstVolumeOut');
@@ -1373,17 +1411,28 @@
     });
     bind('devWakeSave', async function(){
       var btn = $('devWakeSave');
-      var payload = {
-        main_word: ($('devWakeMain').value || '').trim(),
-        main_thresh: ($('devWakeMainTh').value || '').trim(),
-        custom_words: ($('devWakeCustom').value || '').trim(),
-        custom_thresh: ($('devWakeCustomTh').value || '').trim()
-      };
+      var mw = ($('devWakeMain').value || '').trim(), mt = ($('devWakeMainTh').value || '').trim();
+      var cw = ($('devWakeCustom').value || '').trim(), ct = ($('devWakeCustomTh').value || '').trim();
+      var verr = validateWakeForm(mw, mt, cw, ct);
+      if(verr){ toast(verr); return; }
       busyBtn(btn, true, '保存中…');
-      var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', payload));
-      busyBtn(btn, false, '保存唤醒词');
-      if(r.ok && r.data && r.data.ok !== false && !r.data.error){ toast('唤醒词已保存，重启设备后生效'); }
-      else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+      try{
+        var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', {main_word:mw, main_thresh:mt, custom_words:cw, custom_thresh:ct}));
+        busyBtn(btn, false, '保存唤醒词');
+        if(r.ok && r.data && r.data.ok !== false && !r.data.error){
+          toast(r.data.restart_required ? '唤醒词已保存，重启设备后生效' : '设置未变化');
+        } else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+      }catch(e){ busyBtn(btn, false, '保存唤醒词'); toast('保存失败：' + e.message); }
+    });
+    bind('devWakeReset', async function(){
+      if(!confirm('确定恢复默认唤醒词？\n主唤醒词：zhi ban zhi ban（智伴智伴）\n主阈值：0.28\n自定义唤醒词：清空\n保存后需重启设备生效。')) return;
+      var btn = $('devWakeReset'); busyBtn(btn, true, '恢复中…');
+      try{
+        var r = await panelApi('/api/plugin/wakecfg/config', jsonOpts('POST', {main_word:'zhi ban zhi ban', main_thresh:'0.28', custom_words:'', custom_thresh:''}));
+        busyBtn(btn, false, '恢复默认');
+        if(r.ok && r.data && r.data.ok !== false && !r.data.error){ toast('已恢复默认唤醒词，重启设备后生效'); renderActive(); }
+        else toast('恢复失败：' + ((r.data && r.data.error) || '未知错误'));
+      }catch(e){ busyBtn(btn, false, '恢复默认'); toast('恢复失败：' + e.message); }
     });
   }
 
