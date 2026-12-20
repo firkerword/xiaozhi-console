@@ -341,9 +341,9 @@
       var customExists = acfg.custom_chime_exists === 1;
       var ttsReady = acfg.tts_ready === 1;
       return '<div class="plugin-detail plugin-settings alarm-panel">' +
-        '<div class="plugin-set-row"><span>内容语音播报（到点播报自定义名称；无名称不播报，由 HA 控制台提供）</span><input id="devAlarmVoice" class="dev-switch" type="checkbox"' + (voiceOn ? ' checked' : '') + '></div>' +
+        '<div class="plugin-set-row"><span>内容语音播报（接入 HA 后播报自定义名称；未接入用内置提示音，均不占设备存储）</span><input id="devAlarmVoice" class="dev-switch" type="checkbox"' + (voiceOn ? ' checked' : '') + '></div>' +
         '<div class="plugin-set-row"><span>响铃提示音</span><input id="devAlarmChime" class="dev-switch" type="checkbox"' + (chimeOn ? ' checked' : '') + '></div>' +
-        '<div class="hint" style="margin:2px 0 4px">内容语音播报：' + (ttsReady ? 'HA 控制台已接入，到点会播报名称内容' : '未接入 HA 控制台（到点仅响铃 + 屏幕显示内容）') + '</div>' +
+        '<div class="hint" style="margin:2px 0 4px">内容语音播报：' + (ttsReady ? 'HA 控制台已接入，到点播报名称内容' : '未接入 HA 控制台（使用内置类型提示音播报，屏幕仍显示名称）') + '</div>' +
         '<div class="plugin-set-row"><span>使用自定义提示音（' + (customExists ? '已上传 alarm_custom' : '未上传 alarm_custom') + '，支持 WAV / MP3）</span><input id="devAlarmCustom" class="dev-switch" type="checkbox"' + (customOn ? ' checked' : '') + '></div>' +
         '<div class="hint" style="margin:2px 0 4px">自定义提示音：在文件管理把 WAV(16-bit PCM) 或 MP3 上传为 /var/upgrade/alarm_custom.mp3（或 .wav）后打开上面的开关；建议 16kHz 单声道 ≤512KB</div>' +
         '<div class="dev-form-grid" style="margin-top:8px">' +
@@ -1843,8 +1843,9 @@
           '<button class="btn sm" id="devSysCleanup" type="button">清理垃圾文件</button>' +
           '<button class="btn sm danger" id="devSysReboot" type="button">重启设备</button>' +
           '<button class="btn sm danger" id="devSysPoweroff" type="button">关机</button>' +
+          '<button class="btn sm danger" id="devSysRestoreStock" type="button">恢复原版系统</button>' +
         '</div>' +
-        '<div class="hint" id="devRepairHint" style="margin-top:10px">系统修复会检查授权文件、DUI 兼容补丁、启动项与运行权限，不清除个人数据。灯光控制请在插件页「灯控管理」中设置。</div>' +
+        '<div class="hint" id="devRepairHint" style="margin-top:10px">系统修复会检查授权文件、DUI 兼容补丁、启动项与运行权限，不清除个人数据。清理垃圾文件会处理旧版残留/临时文件并裁剪超大日志（保留最近日志与配置）。关机优先播放原厂动画并 9 秒断电兜底。恢复原版系统会移除全部增强组件并重启到原厂系统（仅备份少量配置到 restore_backup）。灯光控制请在插件页「灯控管理」中设置。</div>' +
       '</div>' +
       '<div class="card dev-card">' +
         '<div class="card-head"><h2>HA 服务端 · 性能与缓存</h2><span class="hint">由 Home Assistant 承担轮询缓存、预览缓存、电量记录、MCP 与微聊服务，减少智伴负担</span></div>' +
@@ -1951,22 +1952,55 @@
       }finally{ busyBtn(btn, false, '系统修复'); }
     });
     bind('devSysCleanup', async function(){
-      if(!confirm('确定清理设备垃圾文件？不会删除 sair、xwebd、test.sh 等核心文件。')) return;
-      var r = await panelApi('/api/files/cleanup', jsonOpts('POST', {}));
-      if(r.ok && !r.data.error){ toast('清理完成' + (r.data.cleaned_files ? '，清理 ' + r.data.cleaned_files + ' 个文件' : '')); }
-      else toast('清理失败：' + ((r.data && r.data.error) || '未知错误'));
+      if(!confirm('确定清理设备垃圾文件？将清理旧版残留/临时文件，并裁剪超大日志（保留最近日志，不动配置和闹钟数据）。')) return;
+      var btn = $('devSysCleanup'); busyBtn(btn, true, '清理中…');
+      try{
+        var r = await panelApi('/api/files/cleanup', jsonOpts('POST', {}));
+        if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+        var d = r.data || {};
+        var bytes = Math.max(0, Number(d.cleaned_bytes) || 0);
+        var freed = bytes >= 1048576 ? (bytes / 1048576).toFixed(2) + ' MB' : (bytes / 1024).toFixed(1) + ' KB';
+        var msg = '清理完成' + (d.cleaned_files ? '，处理 ' + d.cleaned_files + ' 项' : '') + '，释放 ' + freed;
+        toast(msg);
+        var h = $('devRepairHint'); if(h) h.textContent = msg;
+      }catch(e){ toast('清理失败：' + e.message); }
+      finally{ busyBtn(btn, false, '清理垃圾文件'); }
     });
     bind('devSysReboot', async function(){
       if(!confirm('确定重启设备？设备将短暂离线。')) return;
       if(!confirm('再次确认：立即重启设备？')) return;
-      var r = await panelApi('/api/reboot', jsonOpts('POST', {}));
-      if(r.ok && !r.data.error) toast('已发送重启指令'); else toast('重启失败：' + ((r.data && r.data.error) || '未知错误'));
+      var btn = $('devSysReboot'); busyBtn(btn, true, '重启中…'); btn.disabled = true;
+      try{
+        var r = await panelApi('/api/reboot', jsonOpts('POST', {}));
+        if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+        var msg = '已发送重启指令，设备约 20-40 秒后恢复';
+        toast(msg);
+        var h = $('devRepairHint'); if(h) h.textContent = msg;
+      }catch(e){ busyBtn(btn, false, '重启设备'); btn.disabled = false; toast('重启失败：' + e.message); }
     });
     bind('devSysPoweroff', async function(){
       if(!confirm('确定关机？设备将完全断电。')) return;
       if(!confirm('再次确认：立即关机？')) return;
-      var r = await panelApi('/api/poweroff', jsonOpts('POST', {}));
-      if(r.ok && !r.data.error) toast('已发送关机指令'); else toast('关机失败：' + ((r.data && r.data.error) || '未知错误'));
+      var btn = $('devSysPoweroff'); busyBtn(btn, true, '关机中…'); btn.disabled = true;
+      try{
+        var r = await panelApi('/api/poweroff', jsonOpts('POST', {}));
+        if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+        var msg = '已发送关机指令，设备将播放关机动画后断电；再次使用请长按电源键开机';
+        toast(msg);
+        var h = $('devRepairHint'); if(h) h.textContent = msg;
+      }catch(e){ busyBtn(btn, false, '关机'); btn.disabled = false; toast('关机失败：' + e.message); }
+    });
+    bind('devSysRestoreStock', async function(){
+      if(!confirm('确定恢复原版系统？将移除面板、时钟、修改版语音助手、插件、微聊、闹钟等全部增强功能，并重启到原厂系统。')) return;
+      if(!confirm('再次确认：恢复原版系统并立即重启？仅少量配置备份到 restore_backup，增强功能需重新运行一键安装才能恢复。')) return;
+      var btn = $('devSysRestoreStock'); busyBtn(btn, true, '恢复中…'); btn.disabled = true;
+      try{
+        var r = await panelApi('/api/system/restore_stock', jsonOpts('POST', { confirm: 'restore' }));
+        if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+        var msg = (r.data && r.data.message) || '已开始恢复原版系统，设备即将重启';
+        toast(msg);
+        var h = $('devRepairHint'); if(h) h.textContent = '正在恢复原版系统并重启，请稍候…';
+      }catch(e){ busyBtn(btn, false, '恢复原版系统'); btn.disabled = false; toast('恢复失败：' + e.message); }
     });
     bind('devSrvSync', async function(){
       var btn = $('devSrvSync'); busyBtn(btn, true, '同步中…');
