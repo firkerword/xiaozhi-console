@@ -22,7 +22,8 @@
     repoProxy: { mode: 'direct', custom: '', presets: [] },
     netTesting: false,
     netResult: '',
-    assistantTimer: null
+    assistantTimer: null,
+    pluginSort: false
   };
 
   var PLUGIN_META = {
@@ -82,6 +83,17 @@
     document.addEventListener('click', function(e){ var el = e.target && e.target.closest ? e.target.closest('.plugin-help') : null; if(el){ e.preventDefault(); e.stopPropagation(); if(active === el) hide(); else show(el); } else if(active){ hide(); } });
     window.addEventListener('scroll', hide, true);
   })();
+  var PLUGIN_ORDER_KEY = 'xz_dev_plugin_order_v1';
+  function loadPluginOrder(){ try{ var a = JSON.parse(localStorage.getItem(PLUGIN_ORDER_KEY) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+  function savePluginOrder(arr){ try{ localStorage.setItem(PLUGIN_ORDER_KEY, JSON.stringify(arr)); }catch(e){} }
+  function applyPluginOrder(list){
+    var order = loadPluginOrder(); if(!order.length) return list.slice();
+    return list.slice().sort(function(a,b){
+      var ia = order.indexOf(a.name), ib = order.indexOf(b.name);
+      if(ia < 0) ia = 9999; if(ib < 0) ib = 9999;
+      return ia - ib;
+    });
+  }
   function fmtSize(n){
     n = Number(n || 0);
     if(n < 1024) return n + ' B';
@@ -350,7 +362,7 @@
     state.eyes = eyes;
     var installedMap = {};
     installed.forEach(function(p){ installedMap[p.name] = p; });
-    var installedView = installed.slice();
+    var installedView = applyPluginOrder(installed.slice());
 
     function alarmKindName(k){ return k === 'countdown' ? '倒计时' : (k === 'reminder' ? '定时提醒' : (k === 'annual' ? '节日提醒' : '闹钟')); }
     function alarmDesc(it, now){
@@ -450,7 +462,7 @@
         var curName = curStyle === 'karen' ? '凯伦像素眼' : (curStyle === 'oled' ? 'OLED 灵动大眼' : '原厂动画');
         extra = '<div class="plugin-detail">当前风格：<b>' + esc(curName) + '</b> · 已挂载 ' + esc(eyes.mounted != null ? eyes.mounted : '--') + ' 个文件' +
           (eyes.merged ? ' · 目录合并生效' : '') + '</div>' +
-          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0">' + packHtml + '</div>';
+          '<details class="plugin-fold"><summary>表情风格切换</summary><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0">' + packHtml + '</div></details>';
       }
       if(p.name === 'lights'){
         var blRaw = Number(bl.brightness != null ? bl.brightness : 400);
@@ -458,44 +470,45 @@
         var persistOn = Number(bl.enable || 0) === 1;
         var ledOn = !!(svcs.led && svcs.led.enabled);
         var keyOn = !!(svcs.key_backlight && svcs.key_backlight.enabled === true);
-        extra = '<div class="plugin-detail plugin-settings">' +
+        extra = '<details class="plugin-fold"><summary>灯控设置</summary><div class="plugin-detail plugin-settings">' +
           '<div class="plugin-set-row"><span>屏幕亮度</span><input id="plgBlSlider" type="range" min="1" max="100" step="1" value="' + blPct + '"><output id="plgBlOut">' + blPct + '%</output></div>' +
           '<div class="plugin-set-row"><span>持久生效</span><input id="plgBlPersist" class="dev-switch" type="checkbox"' + (persistOn ? ' checked' : '') + '></div>' +
           '<div class="plugin-set-row"><span title="只受自身开关控制，不受息屏/时钟影响">呼吸头灯</span><input id="plgLed" class="dev-switch" type="checkbox"' + (ledOn ? ' checked' : '') + '></div>' +
           '<div class="plugin-set-row"><span title="总开关：关闭后任何场景（唤醒/时钟/亮屏）都不会点亮；开启后随息屏关闭、唤醒/时钟点亮自动同步">按键背灯（总开关）</span><input id="plgKeyBl" class="dev-switch" type="checkbox"' + (keyOn ? ' checked' : '') + '></div>' +
-          '</div>';
+          '</div></details>';
       }
       if(p.name === 'alarm'){
-        extra += renderAlarmSection(alarmDoc);
+        extra += '<details class="plugin-fold"><summary>闹钟与定时设置</summary>' + renderAlarmSection(alarmDoc) + '</details>';
       }
       if(p.name === 'wakecfg' && wake && wake.available !== false && wake.main_word !== undefined){
-        extra += '<div class="plugin-detail plugin-settings">' + wakeFormHtml('plgWake', wake) + '</div>';
+        extra += '<details class="plugin-fold"><summary>唤醒词设置</summary><div class="plugin-detail plugin-settings">' + wakeFormHtml('plgWake', wake) + '</div></details>';
       }
       if(p.name === 'battery' && batt && batt.voltage_uv > 0){
         var bv = (Number(batt.voltage_uv) / 1000000).toFixed(2) + ' V';
         var bc = (Math.abs(Number(batt.current_ua || 0)) / 1000).toFixed(0) + ' mA';
         var fullPromptOn = Number(bcfg.full_prompt_enable != null ? bcfg.full_prompt_enable : 1) !== 0;
-        extra += '<div class="plugin-detail plugin-settings">' +
+        extra += '<details class="plugin-fold"><summary>电池与提示音设置</summary><div class="plugin-detail plugin-settings">' +
           '<div class="plugin-set-row"><span>电池电压</span><b>' + esc(bv) + '</b></div>' +
           '<div class="plugin-set-row"><span>电流</span><b>' + esc(bc) + '</b></div>' +
           '<div class="plugin-set-row"><span>电量</span><b>' + esc(batt.capacity != null ? batt.capacity : '--') + '%' + (batt.charging ? ' · 充电中' : '') + '</b></div>' +
           (batt.est_full_mah > 0 ? '<div class="plugin-set-row"><span>估算容量</span><b>' + esc(batt.est_full_mah) + ' mAh</b></div>' : '') +
           '<div class="plugin-set-row"><span>满电提示音</span><input id="plgBattFullPrompt" class="dev-switch" type="checkbox"' + (fullPromptOn ? ' checked' : '') + '></div>' +
-          '</div>';
+          '</div></details>';
       }
       var extraBtns = '';
       if(p.name === 'demo'){
         extraBtns += '<button class="btn sm" data-demo-safe="1" type="button">安全检测</button><button class="btn sm primary" data-demo-test="1" type="button">完整自检</button>';
-        extra += '<div class="plugin-detail plugin-settings" id="demoTestPanel">' +
+        extra += '<details class="plugin-fold"><summary>框架自检</summary><div class="plugin-detail plugin-settings" id="demoTestPanel">' +
           '<div class="hint" style="display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums"><span id="demoTestState" style="color:var(--dim)">尚未检测</span><span id="demoTestTime">--:--:--</span></div>' +
-          '<div class="demo-diag"><div class="diag-items" id="demoDiagList"></div></div></div>';
+          '<div class="demo-diag"><div class="diag-items" id="demoDiagList"></div></div></div></details>';
       }
       if(p.name === 'files') extraBtns += '<button class="btn sm primary" data-open-tab="files" type="button">进入</button>';
       if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
       var tipText = meta.desc || '设备插件';
       if(p.name === 'demo') tipText += '。安全检测只检查在线/ping/echo；完整自检会让 demo 插件崩溃一次验证自动恢复（仅重启 demo，不影响其他插件和设置）。';
       if(p.name === 'wakecfg') tipText += '。唤醒词使用小写拼音（空格分词），修改后需重启设备生效；不确定时点「恢复默认」。';
-      return '<div class="plugin-card">' +
+      var sortBar = state.pluginSort ? ('<div class="plugin-sort-bar"><button class="btn sm" data-dev-plugin-move="up" data-plugin-name="' + esc(p.name) + '" type="button">↑ 上移</button><button class="btn sm" data-dev-plugin-move="down" data-plugin-name="' + esc(p.name) + '" type="button">↓ 下移</button></div>') : '';
+      return '<div class="plugin-card" data-plugin-card="' + esc(p.name) + '">' + sortBar +
         '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(tipText) + '" aria-label="插件说明">?</button></h3>' +
         '<div class="plugin-tags">' +
           (p.pid ? '<span class="pill muted">PID ' + esc(p.pid) + '</span>' : '') +
@@ -577,7 +590,7 @@
     var customRowStyle = repoProxyMode === 'custom' ? '' : ' style="display:none"';
     body.innerHTML =
       '<div class="card dev-card">' +
-        '<div class="card-head"><h2>已安装插件</h2><div class="inline-actions"><span class="hint">xwebd 插件网关 · 灯控与扩展设置</span><button class="btn sm ghost" id="devPlgRefresh" type="button">刷新</button></div></div>' +
+        '<div class="card-head"><h2>已安装插件</h2><div class="inline-actions"><span class="hint">' + (state.pluginSort ? '使用 ↑ ↓ 调整位置，顺序保存在本机浏览器' : 'xwebd 插件网关 · 灯控与扩展设置') + '</span><button class="btn sm' + (state.pluginSort ? ' primary' : ' ghost') + '" id="devPlgSortToggle" type="button">' + (state.pluginSort ? '完成排序' : '调整顺序') + '</button><button class="btn sm ghost" id="devPlgRefresh" type="button">刷新</button></div></div>' +
         '<div id="devEyesStatus"></div>' +
         installedHtml +
       '</div>' +
@@ -596,6 +609,18 @@
       '</div>';
 
     bind('devPlgRefresh', function(){ renderActive(); });
+    bind('devPlgSortToggle', function(){ state.pluginSort = !state.pluginSort; renderActive(); });
+    body.querySelectorAll('[data-dev-plugin-move]').forEach(function(btn){ btn.addEventListener('click', function(){
+      var name = btn.getAttribute('data-plugin-name');
+      var names = installedView.map(function(x){ return x.name; });
+      var i = names.indexOf(name);
+      if(i < 0) return;
+      var j = (btn.getAttribute('data-dev-plugin-move') === 'up') ? i - 1 : i + 1;
+      if(j < 0 || j >= names.length) return;
+      var tmp = names[i]; names[i] = names[j]; names[j] = tmp;
+      savePluginOrder(names);
+      renderActive();
+    });});
     bind('devRepoRefresh', function(){ loadRepo(true); });
     function bindRepoInstall(scope){
       if(!scope) return;
@@ -1006,10 +1031,11 @@
         state.demoBusy = true;
         try{ await runSafe(false); }catch(e){}finally{ state.demoBusy = false; }
       }
-      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ if(state.demoBusy) return; runAll(); }); });
+      function openDemoFold(){ var pn = $('demoTestPanel'); var fd = pn && pn.closest ? pn.closest('details') : null; if(fd) fd.open = true; }
+      if(body.querySelector('[data-demo-test]')) body.querySelectorAll('[data-demo-test]').forEach(function(btn){ btn.addEventListener('click', function(){ if(state.demoBusy) return; openDemoFold(); runAll(); }); });
       body.querySelectorAll('[data-demo-safe]').forEach(function(btn){ btn.addEventListener('click', async function(){
         if(state.demoBusy) return;
-        state.demoBusy = true; busyBtn(btn, true, '检测中…');
+        state.demoBusy = true; openDemoFold(); busyBtn(btn, true, '检测中…');
         try{ await runSafe(true); }catch(e){}
         finally{ state.demoBusy = false; busyBtn(btn, false, '安全检测'); }
       });});
