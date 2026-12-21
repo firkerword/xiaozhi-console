@@ -51,10 +51,10 @@
   /* ---------- Tab 切换 ---------- */
   function tabFromHash(){
     var h = (location.hash || '').replace(/^#/, '');
-    return ['overview','clock','wechat','plugins','assistant','files','logs','processes','system'].indexOf(h) >= 0 ? h : 'overview';
+    return ['overview','clock','music','wechat','plugins','assistant','files','logs','processes','system'].indexOf(h) >= 0 ? h : 'overview';
   }
   function switchTab(name, updateHash){
-    if(['overview','clock','wechat','plugins','assistant','files','logs','processes','system'].indexOf(name) < 0) name = 'overview';
+    if(['overview','clock','music','wechat','plugins','assistant','files','logs','processes','system'].indexOf(name) < 0) name = 'overview';
     var tabBtn = document.querySelector('.tab[data-tab="' + name + '"]');
     if(tabBtn && tabBtn.hidden) name = 'overview';
     activeTab = name;
@@ -81,6 +81,8 @@
     }else if(name === 'clock'){
       renderClockStyles();
       loadClockBrightness();
+    }else if(name === 'music'){
+      musicRefresh(false);
     }
     window.scrollTo({top:0, behavior:'auto'});
   }
@@ -805,6 +807,7 @@
     refreshPluginTabs();
     if(activeTab === 'wechat') wxRefresh(true);
     if(activeTab === 'clock') loadClockBrightness();
+    if(activeTab === 'music') musicRefresh(false);
     if(activeTab === 'overview' && window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
     if(DEVICE_TABS.indexOf(activeTab) >= 0 && window.XZDevice && window.XZDevice.refreshActive) window.XZDevice.refreshActive();
     toast('已刷新');
@@ -847,6 +850,104 @@
     }catch(e){ toast('清理失败：' + e.message); }
     finally{ btn.disabled = false; }
   });
+  /* ---------- 歌曲库（HA 存歌，设备按需拉取） ---------- */
+  var musicSongs = [];
+  var musicUploading = false;
+  function musicFmtSize(n){
+    n = Number(n || 0);
+    if(n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + ' MB';
+    if(n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n + ' B';
+  }
+  function musicFmtDur(sec){
+    sec = Math.round(Number(sec || 0));
+    if(!sec) return '--';
+    return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+  }
+  function renderMusicList(){
+    var box = $('musicList');
+    if(!box) return;
+    if(!musicSongs.length){
+      box.innerHTML = '<div class="hint">还没有上传歌曲。上传后智伴说“唱首歌/唱XX”即可播放；无 HAOS 用户可改用设备 /var/upgrade/music/ 目录。</div>';
+      return;
+    }
+    var rows = musicSongs.map(function(s, i){
+      var src = BASE + 'panel/api/music/file/' + encodeURIComponent(s.id);
+      var aliases = (s.aliases && s.aliases.length) ? ('别名：' + s.aliases.join('、')) : '';
+      return '<div class="music-row">' +
+        '<div class="music-main">' +
+          '<div class="music-title">' + (i + 1) + '. ' + esc(s.title) + '</div>' +
+          '<div class="hint">' + musicFmtSize(s.size) + ' · 时长 ' + musicFmtDur(s.duration) + (aliases ? ' · ' + esc(aliases) : '') + '</div>' +
+          '<audio controls preload="none" src="' + esc(src) + '"></audio>' +
+        '</div>' +
+        '<div class="music-actions"><button class="btn sm danger" type="button" data-music-del="' + esc(s.id) + '" data-music-title="' + esc(s.title) + '">删除</button></div>' +
+      '</div>';
+    }).join('');
+    box.innerHTML = rows;
+    box.querySelectorAll('[data-music-del]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        musicDelete(btn.getAttribute('data-music-del'), btn.getAttribute('data-music-title') || '');
+      });
+    });
+  }
+  async function musicRefresh(showToast){
+    try{
+      var r = await api('panel/api/music/list');
+      if(!r.ok || (r.data && r.data.ok === false)) throw new Error((r.data && r.data.error) || '加载失败');
+      musicSongs = (r.data && r.data.songs) || [];
+      renderMusicList();
+      if(showToast) toast('歌曲列表已刷新');
+    }catch(e){
+      var box = $('musicList');
+      if(box) box.innerHTML = '<div class="hint">歌曲列表加载失败：' + esc(e.message) + '</div>';
+    }
+  }
+  async function musicUpload(){
+    if(musicUploading) return;
+    var input = $('musicFiles');
+    var files = input && input.files ? Array.prototype.slice.call(input.files) : [];
+    if(!files.length){ toast('请先选择音频文件'); return; }
+    musicUploading = true;
+    if($('btnMusicUpload')) $('btnMusicUpload').disabled = true;
+    var status = $('musicStatus');
+    var okCount = 0, failList = [];
+    try{
+      for(var i = 0; i < files.length; i++){
+        var f = files[i];
+        if(status) status.textContent = '正在上传 ' + (i + 1) + '/' + files.length + '：' + f.name + '（服务端转码中…）';
+        var fd = new FormData();
+        fd.append('file', f, f.name);
+        try{
+          var r = await api('panel/api/music/upload', {method:'POST', body: fd});
+          if(!r.ok || (r.data && r.data.ok === false)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+          okCount++;
+        }catch(e){
+          failList.push(f.name + '：' + e.message);
+        }
+      }
+      if(status) status.textContent = '上传完成：成功 ' + okCount + ' 首' + (failList.length ? ('，失败 ' + failList.length + ' 首（' + failList.join('；') + '）') : '');
+      if(failList.length) toast('部分歌曲上传失败：' + failList[0]);
+      else toast('已上传 ' + okCount + ' 首歌曲');
+      if(input) input.value = '';
+      await musicRefresh(false);
+    }finally{
+      musicUploading = false;
+      if($('btnMusicUpload')) $('btnMusicUpload').disabled = false;
+    }
+  }
+  async function musicDelete(id, title){
+    if(!id) return;
+    if(!window.confirm('确定删除歌曲《' + (title || id) + '》吗？')) return;
+    try{
+      var r = await api('panel/api/music/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id: id})});
+      if(!r.ok || (r.data && r.data.ok === false)) throw new Error((r.data && r.data.error) || '删除失败');
+      toast('已删除《' + (title || id) + '》');
+      await musicRefresh(false);
+    }catch(e){ toast('删除失败：' + e.message); }
+  }
+  if($('btnMusicUpload')) $('btnMusicUpload').addEventListener('click', musicUpload);
+  if($('btnMusicRefresh')) $('btnMusicRefresh').addEventListener('click', function(){ musicRefresh(true); });
+
   /* ---------- 定时刷新 ---------- */
   setInterval(fetchHub, 3000);
   setInterval(function(){

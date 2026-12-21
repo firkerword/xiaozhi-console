@@ -42,6 +42,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
         时钟
       </button>
+      <button class="tab" role="tab" id="tab-music" data-tab="music" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
+        歌曲
+      </button>
       <button class="tab" role="tab" id="tab-wechat" data-tab="wechat" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/></svg>
         微聊
@@ -75,6 +79,26 @@
 </header>
 
 <main class="wrap">
+
+  <!-- ==================== 歌曲 / 唱歌 ==================== -->
+  <section class="view" id="view-music" role="tabpanel" aria-labelledby="tab-music" hidden>
+    <div class="card">
+      <div class="card-head"><h3>唱歌歌曲库</h3><span class="hint">HAOS 存歌，智伴按需只下载当前一首</span></div>
+      <p class="muted">上传 MP3/WAV 等音频后，服务端会自动转成设备友好的 16kHz 单声道 32kbps MP3（体积小、解码压力低）。语音对话中用户说“唱首歌 / 唱XX / 来首歌”时，智伴调用设备工具 <code>self.sing_song</code> 从 HA 拉取并播放真实演唱音频；“会唱哪些歌”由 <code>self.song_list</code> 查询。歌曲保存在 HA 加载项 <code>/data/xiaozhi_music/</code>，不占设备存储。</p>
+      <div class="music-upload-row">
+        <input id="musicFiles" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.aac,.opus" multiple>
+        <button class="btn primary" id="btnMusicUpload" type="button">上传歌曲</button>
+        <button class="btn" id="btnMusicRefresh" type="button">刷新列表</button>
+      </div>
+      <div id="musicStatus" class="hint"></div>
+      <div id="musicList" class="music-list"><div class="hint">正在加载歌曲列表…</div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>没有 HAOS 也能唱歌</h3><span class="hint">本地兼容模式</span></div>
+      <p class="muted">没有安装 Home Assistant 的用户：把 MP3 文件上传到设备 <code>/var/upgrade/music/</code> 目录（可用「文件」页或 adb），文件名就是歌名。设备端 MCP 工具 <code>self.sing_song / self.song_list / self.stop_song</code> 会自动读取本地目录，无需 HAOS 也能播放；没有歌曲时会提示先上传，不影响其他功能。</p>
+      <p class="muted">小智平台性格提示词建议补充：<strong>“你会唱歌。用户让你唱歌时，必须调用设备工具 self.sing_song 播放真实演唱音频，不要朗读歌词；不确定歌名时先调用 self.song_list 查看歌单。”另外可在对话中说“别唱了”触发 self.stop_song（或唤醒词打断）。</strong></p>
+    </div>
+  </section>
 
   <!-- ==================== 概览 ==================== -->
   <section class="view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview" hidden>
@@ -323,13 +347,13 @@
   </section>
 
   <div class="foot" id="foot">
-    小智控制台 · 概览 · 时钟 · 微聊 · 插件 · 助手 · 文件 · 日志 · 进程 · 系统　|　数据自动刷新
+    小智控制台 · 概览 · 时钟 · 歌曲 · 微聊 · 插件 · 助手 · 文件 · 日志 · 进程 · 系统　|　数据自动刷新
   </div>
 </main>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=48"></script>
-<script src="app.js?v=21"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

@@ -565,3 +565,10 @@ html[data-theme="light"] .alarm-item{background:rgba(241,247,255,.86)}
 html[data-theme="light"] .entry-card{background:linear-gradient(180deg,#ffffff,#f2f8ff)}
 html[data-theme="light"] .entry-card:hover{background:linear-gradient(180deg,#ffffff,#e8f3ff);border-color:rgba(10,132,200,.5)}
 html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
+.music-upload-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.music-list{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.music-row{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 12px;border:1px solid var(--line,rgba(128,128,128,.25));border-radius:10px}
+.music-main{min-width:0;flex:1}
+.music-title{font-weight:600;margin-bottom:4px;word-break:break-all}
+.music-row audio{height:32px;max-width:100%;margin-top:6px}
+.music-actions{flex:0 0 auto}

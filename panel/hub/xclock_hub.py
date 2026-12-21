@@ -17,6 +17,7 @@ import os
 import queue
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -25,6 +26,11 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, unquote
+
+_PANEL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _PANEL_DIR not in sys.path:
+    sys.path.insert(0, _PANEL_DIR)
+import music_store
 
 import lanchat
 
@@ -994,7 +1000,7 @@ class HubHandler(BaseHTTPRequestHandler):
             length = 0
         body = self.rfile.read(length) if length > 0 else None
         headers = {}
-        for h in ("Content-Type", "Accept"):
+        for h in ("Content-Type", "Accept", "Range"):
             v = self.headers.get(h)
             if v:
                 headers[h] = v
@@ -1012,6 +1018,10 @@ class HubHandler(BaseHTTPRequestHandler):
             cc = resp.getheader("Cache-Control")
             if cc:
                 self.send_header("Cache-Control", cc)
+            for extra_h in ("Accept-Ranges", "Content-Range"):
+                ev = resp.getheader(extra_h)
+                if ev:
+                    self.send_header(extra_h, ev)
             clen = resp.getheader("Content-Length")
             if clen is not None:
                 self.send_header("Content-Length", clen)
@@ -1903,6 +1913,71 @@ class MCPHandler(BaseHTTPRequestHandler):
                 self._json(404, {"ok": False, "error": "lanchat api not found"})
             except Exception as e:
                 self._json(500, {"ok": False, "error": str(e)})
+            return
+        # ---------- 歌曲库（给小智唱歌 MCP 工具：HA 存歌、设备按需下载一首） ----------
+        if path == "/music/list.txt":
+            try:
+                text = music_store.list_titles_text(30) or "暂无歌曲"
+            except Exception as e:
+                text = "歌曲列表读取失败：%s" % str(e)[:80]
+            body = (text + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except Exception:
+                pass
+            self.close_connection = True
+            return
+        if path == "/music/list":
+            try:
+                self._json(200, {"ok": True, "songs": music_store.list_songs()})
+            except Exception as e:
+                self._json(500, {"ok": False, "error": str(e)})
+            return
+        if path == "/music/resolve":
+            qs = parse_qs(parsed.query)
+            q = (qs.get("q") or [""])[0]
+            try:
+                song = music_store.resolve_song(q)
+            except Exception as e:
+                self._json(500, {"ok": False, "error": str(e)})
+                return
+            if not song:
+                self._json(404, {"ok": False, "error": "song not found"})
+                return
+            self._json(200, {
+                "ok": True,
+                "id": song["id"],
+                "title": song["title"],
+                "path": song["path"],
+                "size": song["size"],
+                "duration": song.get("duration", 0),
+            })
+            return
+        if path.startswith("/music/file/"):
+            name = unquote(path[len("/music/file/"):])
+            item = music_store.get_song_file(name)
+            if not item:
+                self._json(404, {"ok": False, "error": "song file not found"})
+                return
+            try:
+                with open(item["path"], "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception:
+                pass
+            self.close_connection = True
             return
         if path == "/tts":
             qs = parse_qs(parsed.query)

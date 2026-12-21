@@ -21,7 +21,7 @@ import socket
 import sys
 import time
 from http.server import HTTPServer, ThreadingHTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs, quote as url_quote
+from urllib.parse import urlparse, parse_qs, quote as url_quote, unquote
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 import webbrowser
@@ -36,6 +36,7 @@ import mimetypes
 logger = logging.getLogger("panel.server")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import music_store
 from device_api import XwebdAPI
 from config import DEFAULT_DEVICE_HOST, DEFAULT_PANEL_PORT, DEFAULT_XWEBD_PORT
 from adb_manager import (is_adb_available, get_adb_status, detect_devices, is_xwebd_installed,
@@ -151,14 +152,26 @@ def _parse_multipart(headers, rfile):
         body = part[header_end + 4:]
         if body.endswith(b"\r\n"):
             body = body[:-2]
+        disp = ""
+        for hl in header.split("\r\n"):
+            if hl.strip().lower().startswith("content-disposition:"):
+                disp = hl.strip()
+                break
+        if not disp:
+            continue
         name = None
         filename = None
-        for seg in header.split(";"):
+        for seg in disp.split(";"):
             seg = seg.strip()
-            if seg.startswith("name="):
-                name = seg.split("=", 1)[1].strip('" ')
-            elif seg.startswith("filename="):
-                filename = seg.split("=", 1)[1].strip('" ')
+            if "=" not in seg:
+                continue
+            k, v = seg.split("=", 1)
+            k = k.strip().lower()
+            v = v.strip().strip('"')
+            if k == "name":
+                name = v
+            elif k == "filename":
+                filename = v
         if filename:
             result["filename"] = filename
             result["data"] = body
@@ -319,6 +332,56 @@ def _api_info(handler, xwebd, body, query):
         "xwebd_port": xwebd.port if xwebd else XWEBD_PORT,
         "xwebd_connected": xwebd.connected if xwebd else False,
     }
+
+
+@_api_route("GET", "/api/music/list")
+def _api_music_list(handler, xwebd, body, query):
+    try:
+        return {"ok": True, "songs": music_store.list_songs()}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 500
+
+
+@_api_route("POST", "/api/music/upload")
+def _api_music_upload(handler, xwebd, body, query):
+    content_type = handler.headers.get("Content-Type", "")
+    if "multipart/form-data" not in content_type:
+        return {"ok": False, "error": "需要 multipart/form-data 上传音频文件"}, 400
+    try:
+        content_length = int(handler.headers.get("Content-Length", 0) or 0)
+    except (TypeError, ValueError):
+        content_length = 0
+    if content_length <= 0:
+        return {"ok": False, "error": "上传内容为空"}, 400
+    if content_length > music_store.MAX_UPLOAD_BYTES + 1024 * 1024:
+        return {"ok": False, "error": "文件过大（最大 30MB）"}, 413
+    parsed = _parse_multipart(handler.headers, handler.rfile)
+    if not parsed or not parsed.get("filename") or parsed.get("data") is None:
+        return {"ok": False, "error": "未找到上传的音频文件"}, 400
+    fields = parsed.get("fields") or {}
+    try:
+        song = music_store.add_song(
+            parsed["filename"], parsed["data"],
+            title=fields.get("title", ""), aliases=fields.get("aliases", ""),
+        )
+        return {"ok": True, "song": song}
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}, 400
+    except Exception as e:
+        logger.error("music upload failed: %s", e)
+        return {"ok": False, "error": "保存失败：%s" % str(e)[:120]}, 500
+
+
+@_api_route("POST", "/api/music/delete")
+def _api_music_delete(handler, xwebd, body, query):
+    sid = (body or {}).get("id", "") if isinstance(body, dict) else ""
+    try:
+        ok = music_store.delete_song(sid)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 500
+    if not ok:
+        return {"ok": False, "error": "歌曲不存在"}, 404
+    return {"ok": True}
 
 
 @_api_route("POST", "/api/adb-forward")
@@ -2505,10 +2568,61 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
                     self._send_file(fp, "image/png")
                 else:
                     self.send_error(404)
+        elif path.startswith("/api/music/file/"):
+            self._send_music_file(unquote(path[len("/api/music/file/"):]))
         elif path.startswith("/api/"):
             self._handle_api("GET", path, None, parse_qs(parsed.query))
         else:
             self.send_error(404)
+
+    def _send_music_file(self, name):
+        item = music_store.get_song_file(name)
+        if not item:
+            self.send_error(404)
+            return
+        try:
+            with open(item["path"], "rb") as f:
+                data = f.read()
+        except Exception:
+            self.send_error(404)
+            return
+        total = len(data)
+        start, end = 0, total - 1
+        status = 200
+        rng = self.headers.get("Range", "")
+        if rng.startswith("bytes="):
+            try:
+                sm = rng[len("bytes="):].split(",", 1)[0].strip()
+                a, _, b = sm.partition("-")
+                if a == "":
+                    suffix = int(b)
+                    start = max(0, total - suffix)
+                else:
+                    start = int(a)
+                    if b:
+                        end = min(total - 1, int(b))
+                if start < 0 or start > end or start >= total:
+                    raise ValueError("bad range")
+                status = 206
+            except Exception:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % total)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        body = data[start:end + 1]
+        self.send_response(status)
+        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(len(body)))
+        if status == 206:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, total))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
 
     def do_POST(self):
         """处理 POST 请求
