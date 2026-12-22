@@ -510,6 +510,7 @@
       }
       if(p.name === 'wake_reply' && wakeReply && wakeReply.tones && wakeReply.tones.length){
         var wrMode = wakeReply.mode === 'voice' ? 'voice' : 'tone';
+        var wrToneMode = wrMode === 'tone';
         var wrTone = Number(wakeReply.tone || 1);
         var wrToneOpts = wakeReply.tones.map(function(t){
           return '<option value="' + esc(t.id) + '"' + (Number(t.id) === wrTone ? ' selected' : '') + '>' + esc(t.name) + '</option>';
@@ -517,9 +518,10 @@
         extra += '<details class="plugin-fold"><summary>唤醒回复设置</summary><div class="plugin-detail plugin-settings">' +
           '<div class="dev-form-grid">' +
             '<label class="cfg-field">回复方式<select id="plgWakeReplyMode"><option value="tone"' + (wrMode === 'tone' ? ' selected' : '') + '>消息提示音</option><option value="voice"' + (wrMode === 'voice' ? ' selected' : '') + '>人声回复</option></select></label>' +
-            '<label class="cfg-field">提示音（固定不随机）<select id="plgWakeReplyTone">' + wrToneOpts + '</select></label>' +
+            '<label class="cfg-field" id="plgWakeReplyToneField" style="' + (wrToneMode ? '' : 'opacity:.55;') + '">提示音<select id="plgWakeReplyTone"' + (wrToneMode ? '' : ' disabled') + '>' + wrToneOpts + '</select></label>' +
           '</div>' +
-          '<div class="inline-actions" style="margin-top:8px"><button class="btn sm primary" id="plgWakeReplySave" type="button">保存</button><button class="btn sm" id="plgWakeReplyPreview" type="button">试听</button><span class="hint">卸载插件后回退人声回复</span></div>' +
+          '<div class="inline-actions" style="margin-top:8px"><button class="btn sm primary" id="plgWakeReplySave" type="button">保存</button><button class="btn sm" id="plgWakeReplyPreview" type="button"' + (wrToneMode ? '' : ' disabled') + '>试听</button><span class="hint" id="plgWakeReplyHint">' + (wrToneMode ? '5 种固定提示音，不随机' : '人声模式不使用提示音') + '</span></div>' +
+          '<div class="hint" style="margin-top:4px">卸载插件后自动回退人声回复</div>' +
         '</div></details>';
       }
       if(p.name === 'battery' && batt && batt.voltage_uv > 0){
@@ -1175,6 +1177,20 @@
       if(r.ok && r.data && !r.data.error) toast(on ? '已开启满电提示音' : '已关闭满电提示音');
       else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
     });
+    function syncWakeReplyUI(){
+      var modeSel = $('plgWakeReplyMode'), toneSel = $('plgWakeReplyTone');
+      if(!modeSel || !toneSel) return;
+      var toneOn = modeSel.value !== 'voice';
+      toneSel.disabled = !toneOn;
+      var field = $('plgWakeReplyToneField');
+      if(field) field.style.opacity = toneOn ? '' : '.55';
+      var pv = $('plgWakeReplyPreview');
+      if(pv) pv.disabled = !toneOn;
+      var hint = $('plgWakeReplyHint');
+      if(hint) hint.textContent = toneOn ? '5 种固定提示音，不随机' : '人声模式不使用提示音';
+    }
+    onCheck('plgWakeReplyMode', syncWakeReplyUI);
+    syncWakeReplyUI();
     bind('plgWakeReplyPreview', async function(){
       var btn = $('plgWakeReplyPreview');
       var sel = $('plgWakeReplyTone');
