@@ -33,6 +33,8 @@
     lights: { cn: '灯控管理', desc: '屏幕亮度、呼吸头灯、按键背灯各自独立控制（按键背灯总开关关闭后任何场景不点亮）' },
     procs: { cn: '进程管理', desc: '设备进程清单查看与启停控制' },
     alarm: { cn: '闹钟提醒', desc: '闹钟、倒计时、定时提醒、日程提醒、节日提醒（语音或网页添加/删除/修改）' },
+    brief: { cn: '今日播报', desc: '日期/星期/天气语音播报（复用 HA 控制台 TTS，按需运行）' },
+    wake_reply: { cn: '唤醒回复', desc: '唤醒后播放人声回复或内置消息提示音（5 种固定可选，不随机）' },
     wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
     eyes: { cn: '表情包管理', desc: '眼睛表情包风格切换（原厂动画 / 凯伦像素眼 / OLED 灵动大眼）' }
   };
@@ -342,7 +344,8 @@
       panelApi('/api/plugin/battery/status'),
       panelApi('/api/plugin/battery/config'),
       panelApi('/api/plugins/repo/settings'),
-      panelApi('/api/plugin/alarm/list').catch(function(){ return {}; })
+      panelApi('/api/plugin/alarm/list').catch(function(){ return {}; }),
+      panelApi('/api/plugin/wake_reply/config').catch(function(){ return {}; })
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
@@ -357,6 +360,7 @@
     var bcfg = (rs[6].data && !rs[6].data.error) ? rs[6].data : {};
     var repoSettings = (rs[7].data && !rs[7].data.error) ? rs[7].data : {mode:'direct', custom:'', presets:[]};
     var alarmDoc = (rs[8] && rs[8].data && !rs[8].data.error) ? rs[8].data : null;
+    var wakeReply = (rs[9] && rs[9].data && !rs[9].data.error) ? rs[9].data : {};
     state.repoProxy = { mode: repoSettings.mode || 'direct', custom: repoSettings.custom || '', presets: repoSettings.presets || [] };
     state.eyes = eyes;
     var installedMap = {};
@@ -504,6 +508,20 @@
       if(p.name === 'wakecfg' && wake && wake.available !== false && wake.main_word !== undefined){
         extra += '<details class="plugin-fold"><summary>唤醒词设置</summary><div class="plugin-detail plugin-settings">' + wakeFormHtml('plgWake', wake) + '</div></details>';
       }
+      if(p.name === 'wake_reply' && wakeReply && wakeReply.tones && wakeReply.tones.length){
+        var wrMode = wakeReply.mode === 'voice' ? 'voice' : 'tone';
+        var wrTone = Number(wakeReply.tone || 1);
+        var wrToneOpts = wakeReply.tones.map(function(t){
+          return '<option value="' + esc(t.id) + '"' + (Number(t.id) === wrTone ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+        }).join('');
+        extra += '<details class="plugin-fold"><summary>唤醒回复设置</summary><div class="plugin-detail plugin-settings">' +
+          '<div class="dev-form-grid">' +
+            '<label class="cfg-field">回复方式<select id="plgWakeReplyMode"><option value="tone"' + (wrMode === 'tone' ? ' selected' : '') + '>消息提示音</option><option value="voice"' + (wrMode === 'voice' ? ' selected' : '') + '>人声回复</option></select></label>' +
+            '<label class="cfg-field">提示音（固定不随机）<select id="plgWakeReplyTone">' + wrToneOpts + '</select></label>' +
+          '</div>' +
+          '<div class="inline-actions" style="margin-top:8px"><button class="btn sm primary" id="plgWakeReplySave" type="button">保存</button><button class="btn sm" id="plgWakeReplyPreview" type="button">试听</button><span class="hint">卸载插件后回退人声回复</span></div>' +
+        '</div></details>';
+      }
       if(p.name === 'battery' && batt && batt.voltage_uv > 0){
         var bv = (Number(batt.voltage_uv) / 1000000).toFixed(2) + ' V';
         var bc = (Math.abs(Number(batt.current_ua || 0)) / 1000).toFixed(0) + ' mA';
@@ -529,6 +547,7 @@
       if(p.name === 'demo') tipText += '。安全检测只检查在线/ping/echo；完整自检会让 demo 插件崩溃一次验证自动恢复（仅重启 demo，不影响其他插件和设置）。';
       if(p.name === 'alarm') tipText = '闹钟 / 倒计时 / 定时提醒 / 节日提醒。倒计时支持时、分、秒（最长 7 天）；闹钟重复支持仅一次、每天、工作日、周末，也可点「自定义」勾选星期几；节日提醒会显示距离下一个节日的天数，到节日设定时间提醒。内容语音播报：接入 HA 后到点播报自定义名称；未接入时用内置类型提示音，均不占设备存储。自定义提示音：上传 /var/upgrade/alarm_custom.mp3 或 alarm_custom.wav（WAV 16-bit PCM 或 MP3，建议 16kHz 单声道，≤512KB）后开启开关。语音可添加：设一个明天早上7点的闹钟/倒计时10分钟/提醒我下午3点喝水。';
       if(p.name === 'wakecfg') tipText = '唤醒词设置：主唤醒词用小写拼音和空格（默认 zhi ban zhi ban / 阈值 0.28）；自定义唤醒词英文逗号分隔（如 xiao zhi xiao zhi,ni hao xiao zhi），阈值数量一一对应（如 0.34,0.36），每项 0~1；修改后需重启设备生效；填错可点恢复默认。';
+      if(p.name === 'wake_reply') tipText = '唤醒回复：可选人声回复或消息提示音；提示音内置 5 种固定音效，不随机，可试听并切换。卸载插件后自动回退人声回复。';
       var sortBar = state.pluginSort ? ('<div class="plugin-sort-bar"><button class="btn sm" data-dev-plugin-move="up" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === 0 ? ' disabled' : '') + '>↑ 上移</button><button class="btn sm" data-dev-plugin-move="down" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === installedView.length - 1 ? ' disabled' : '') + '>↓ 下移</button></div>') : '';
       return '<div class="plugin-card" data-plugin-card="' + esc(p.name) + '">' + sortBar +
         '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(tipText) + '" aria-label="插件说明">?</button></h3>' +
@@ -1155,6 +1174,32 @@
       var r = await panelApi('/api/plugin/battery/config', jsonOpts('POST', {full_prompt_enable:on?1:0}));
       if(r.ok && r.data && !r.data.error) toast(on ? '已开启满电提示音' : '已关闭满电提示音');
       else { el.checked = !on; toast('设置失败：' + ((r.data && r.data.error) || '未知错误')); }
+    });
+    bind('plgWakeReplyPreview', async function(){
+      var btn = $('plgWakeReplyPreview');
+      var sel = $('plgWakeReplyTone');
+      if(!sel){ toast('提示音列表未加载'); return; }
+      busyBtn(btn, true, '试听中…');
+      try{
+        var r = await panelApi('/api/plugin/wake_reply/preview', jsonOpts('POST', {tone:Number(sel.value) || 1}));
+        busyBtn(btn, false, '试听');
+        if(r.ok && !(r.data && r.data.error)) toast('正在试听提示音');
+        else toast('试听失败：' + ((r.data && r.data.error) || '未知错误'));
+      }catch(e){ busyBtn(btn, false, '试听'); toast('试听失败：' + e.message); }
+    });
+    bind('plgWakeReplySave', async function(){
+      var btn = $('plgWakeReplySave');
+      var modeSel = $('plgWakeReplyMode'), toneSel = $('plgWakeReplyTone');
+      if(!modeSel || !toneSel){ toast('设置项未加载'); return; }
+      busyBtn(btn, true, '保存中…');
+      try{
+        var r = await panelApi('/api/plugin/wake_reply/config', jsonOpts('POST', {mode:modeSel.value, tone:Number(toneSel.value) || 1}));
+        busyBtn(btn, false, '保存');
+        if(r.ok && !(r.data && r.data.error) && !(r.data && r.data.ok === false)){
+          toast(modeSel.value === 'voice' ? '已保存：唤醒后使用人声回复' : '已保存：唤醒后使用提示音');
+          renderActive();
+        } else toast('保存失败：' + ((r.data && r.data.error) || '未知错误'));
+      }catch(e){ busyBtn(btn, false, '保存'); toast('保存失败：' + e.message); }
     });
     bind('plgWakeSave', async function(){
       var b = $('plgWakeSave');

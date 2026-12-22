@@ -15,6 +15,7 @@ import ipaddress
 import json
 import os
 import queue
+import re
 import socket
 import subprocess
 import sys
@@ -1740,19 +1741,39 @@ def _detect_alarm_tts_base():
                         ipaddress.ip_address(ip)
                     except Exception:
                         continue
-                    if ip.startswith("127.") or ip.startswith("169.254.") or ip.startswith("172.17."):
+                    if ip.startswith("127.") or ip.startswith("169.254."):
+                        continue
+                    try:
+                        # 跳过 Docker/Supervisor 内部网段（172.16.0.0/12），设备无法回访
+                        if ipaddress.ip_address(ip) in ipaddress.ip_network("172.16.0.0/12"):
+                            continue
+                    except Exception:
                         continue
                     cands.append(ip)
             for ip in cands:
                 if ip.startswith("192.168.") or ip.startswith("10."):
                     return "http://%s:%d/tts" % (ip, MCP_PORT)
             for ip in cands:
-                if not ip.startswith("172."):
-                    return "http://%s:%d/tts" % (ip, MCP_PORT)
-            if cands:
-                return "http://%s:%d/tts" % (cands[0], MCP_PORT)
+                return "http://%s:%d/tts" % (ip, MCP_PORT)
         except Exception as e:
             log("tts lan detect (supervisor) failed: %s" % str(e)[:120])
+    # 1.5) 读取设备现有可达地址（sing.conf music_base），避免容器桥接地址不可达
+    try:
+        if _DEVICE_HOST_FOR_TTS:
+            u = "http://%s:%d/api/files/download?path=%%2Fvar%%2Fupgrade%%2Fsing.conf" % (_DEVICE_HOST_FOR_TTS, _XWEBD_PORT_FOR_TTS)
+            with urllib.request.urlopen(u, timeout=5) as r:
+                txt = r.read().decode("utf-8", "replace")
+            m = re.search(r"(?m)^\s*music_base\s*=\s*http://([^/:\s]+)(?::(\d+))?", txt)
+            if m:
+                try:
+                    ip = m.group(1)
+                    port = int(m.group(2) or 80)
+                    if not (ip.startswith("127.") or ipaddress.ip_address(ip) in ipaddress.ip_network("172.16.0.0/12")):
+                        return "http://%s:%d/tts" % (ip, port)
+                except Exception:
+                    pass
+    except Exception:
+        pass
     # 2) 用访问设备的本地源地址推断
     try:
         if _DEVICE_HOST_FOR_TTS:
@@ -1761,7 +1782,13 @@ def _detect_alarm_tts_base():
             ip = s.getsockname()[0]
             s.close()
             if ip and not ip.startswith("127."):
-                return "http://%s:%d/tts" % (ip, MCP_PORT)
+                try:
+                    if ipaddress.ip_address(ip) in ipaddress.ip_network("172.16.0.0/12"):
+                        ip = ""
+                except Exception:
+                    pass
+                if ip:
+                    return "http://%s:%d/tts" % (ip, MCP_PORT)
     except Exception:
         pass
     return ""

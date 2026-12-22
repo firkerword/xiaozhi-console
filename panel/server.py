@@ -617,6 +617,24 @@ def _api_wakecfg_config_post(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugin/wakecfg/config", data=body or {})
 
 
+@_api_route("GET", "/api/plugin/wake_reply/config")
+@_requires_xwebd
+def _api_wake_reply_config_get(handler, xwebd, body, query):
+    return xwebd._request("GET", "/api/plugin/wake_reply/config")
+
+
+@_api_route("POST", "/api/plugin/wake_reply/config")
+@_requires_xwebd
+def _api_wake_reply_config_post(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/wake_reply/config", data=body or {})
+
+
+@_api_route("POST", "/api/plugin/wake_reply/preview")
+@_requires_xwebd
+def _api_wake_reply_preview(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugin/wake_reply/preview", data=body or {})
+
+
 @_api_route("GET", "/api/diag")
 @_requires_xwebd
 def _api_xwebd_diag(handler, xwebd, body, query):
