@@ -172,7 +172,16 @@ button{color:inherit}
 .cfg-bright-head b{color:var(--accent);font-size:13.5px}
 .cfg-bright-item input[type=range]{width:100%;accent-color:var(--accent)}
 @media (max-width:620px){.cfg-bright-grid{grid-template-columns:1fr}}
-.cfg-actions{display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap}
+.cfg-actions{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.cfg-actions .btn{width:auto;flex:0 0 auto;padding:8px 16px;min-width:0}
+.cfg-actions #btnSaveCfg{min-width:96px}
+.cfg-actions #btnCancelCfg{min-width:84px}
+.cfg-actions #btnCancelCfg:disabled{opacity:.45}
+@media (max-width:520px){
+  .cfg-actions{gap:8px}
+  .cfg-actions .btn{padding:7px 12px;font-size:12.5px}
+  .cfg-actions .sub{flex:1 0 100%}
+}
 
 /* ---------- 微聊 ---------- */
 .chat-card{background:linear-gradient(180deg,rgba(20,34,58,.96),rgba(11,19,34,.98));

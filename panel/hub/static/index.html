@@ -250,9 +250,133 @@
                 <span class="cfg-switch-line"><span id="cfgSleepModeTxt">关闭休眠模式</span><input id="cfgSleepMode" class="dev-switch" type="checkbox"></span>
               </label>
               <label class="cfg-field">休眠等待（秒）
-                <input id="cfgSleepSec" type="number" min="5" max="3600" step="1" value="60">
+                <input id="cfgSleepSec" type="number" min="0" max="3600" step="1" value="60">
               </label>
-              <div class="hint">启用后息屏省电，仅点屏或唤醒键恢复；默认关闭。</div>
+              <div class="hint">0 = 不自动深度休眠；大于 0 表示息屏后等待秒数自动休眠（仅点屏/唤醒键恢复）。</div>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
+          <div class="card-head" style="margin-bottom:8px">
+            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">自定义时钟设置</h3>
+            <span class="hint">仅「自定义时钟」风格生效；顶部状态栏 / 底部信息栏 / 时间字体颜色大小；保存后立即刷新时钟</span>
+          </div>
+          <div class="cfg-grid" style="margin-bottom:10px;max-width:300px">
+            <label class="cfg-field">时钟背景
+              <select id="cfgCustomBg" class="dev-select">
+                <option value="0">深蓝渐变</option>
+                <option value="1">极光青绿</option>
+                <option value="2">霓虹夜色</option>
+                <option value="3">暖霞暮色</option>
+                <option value="4">翡翠森绿</option>
+              </select>
+            </label>
+          </div>
+          <div class="cfg-groups cfg-groups-3">
+            <div class="cfg-group">
+              <h3>顶部状态栏</h3>
+              <div class="cfg-grid">
+                <label class="cfg-field">顶部状态栏
+                  <span class="cfg-switch-line"><span id="cfgTopBarTxt">显示</span><input id="cfgTopBar" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowWeather">天气
+                  <span class="cfg-switch-line"><span>显示天气</span><input id="cfgShowWeather" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowCity">城市名
+                  <span class="cfg-switch-line"><span>显示城市</span><input id="cfgShowCity" class="dev-switch" type="checkbox"></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowDate">阳历日期
+                  <span class="cfg-switch-line"><span>显示日期</span><input id="cfgShowDate" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowWeekday">星期
+                  <span class="cfg-switch-line"><span>显示星期</span><input id="cfgShowWeekday" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowBattery">电池
+                  <span class="cfg-switch-line"><span>显示电量</span><input id="cfgShowBattery" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowWifi">WiFi
+                  <span class="cfg-switch-line"><span>显示 WiFi</span><input id="cfgShowWifi" class="dev-switch" type="checkbox" checked></span>
+                </label>
+              </div>
+            </div>
+            <div class="cfg-group">
+              <h3>底部信息栏</h3>
+              <div class="cfg-grid">
+                <label class="cfg-field">底部信息栏
+                  <span class="cfg-switch-line"><span id="cfgBottomBarTxt">显示</span><input id="cfgBottomBar" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowLunar">农历
+                  <span class="cfg-switch-line"><span>显示农历</span><input id="cfgShowLunar" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowSolarTerm">节气
+                  <span class="cfg-switch-line"><span>显示节气</span><input id="cfgShowSolarTerm" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowFestival">节日
+                  <span class="cfg-switch-line"><span>显示节日</span><input id="cfgShowFestival" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowFestivalCountdown">节日倒计时
+                  <span class="cfg-switch-line"><span>显示倒计时</span><input id="cfgShowFestivalCountdown" class="dev-switch" type="checkbox" checked></span>
+                </label>
+                <label class="cfg-field" id="cfgWrapShowNextAlarm">下次闹钟
+                  <span class="cfg-switch-line"><span>显示下次闹钟</span><input id="cfgShowNextAlarm" class="dev-switch" type="checkbox" checked></span>
+                </label>
+              </div>
+            </div>
+            <div class="cfg-group">
+              <h3>时间样式</h3>
+              <div class="cfg-grid cfg-grid-1">
+                <label class="cfg-field">时间显秒
+                  <span class="cfg-switch-line"><span>显示秒数</span><input id="cfgShowSeconds" class="dev-switch" type="checkbox"></span>
+                </label>
+                <label class="cfg-field">时间字体
+                  <select id="cfgTimeFont" class="dev-select">
+                    <option value="0">标准数字</option>
+                    <option value="1">粗体数字</option>
+                    <option value="2">细体数字</option>
+                  </select>
+                </label>
+                <label class="cfg-field">时间大小
+                  <select id="cfgTimeSize" class="dev-select">
+                    <option value="0">默认</option>
+                    <option value="1">小</option>
+                    <option value="2">标准</option>
+                    <option value="3">大</option>
+                    <option value="4">超大</option>
+                  </select>
+                </label>
+                <label class="cfg-field">底部字号
+                  <select id="cfgBottomFontSize" class="dev-select">
+                    <option value="0">默认</option>
+                    <option value="1">小</option>
+                    <option value="2">标准</option>
+                    <option value="3">大</option>
+                    <option value="4">超大</option>
+                  </select>
+                </label>
+                <label class="cfg-field">文本框颜色
+                  <input id="cfgBoxColor" type="color" value="#081839" style="padding:4px 6px;height:38px">
+                </label>
+                <label class="cfg-field">文本框透明度
+                  <input id="cfgBoxAlpha" type="range" min="0" max="100" step="1" value="60">
+                  <span class="hint" id="cfgBoxAlphaOut">60%</span>
+                </label>
+                <label class="cfg-field" id="cfgWrapTimeColor" style="grid-column:1/-1">
+                  <span>时间颜色 <b id="cfgTimeColorTxt">跟随主题</b></span>
+                  <input id="cfgTimeColorFollow" type="checkbox" checked style="display:none">
+                  <div class="time-color-row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;margin:2px 0">
+                    <button type="button" class="time-color-swatch" data-color="#ffffff" title="白色" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#ffffff;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-color="#fff1cc" title="暖白" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#fff1cc;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-color="#bfe8ff" title="冰蓝" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#bfe8ff;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-color="#5ad6ff" title="青蓝" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#5ad6ff;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-color="#9cffd6" title="薄荷绿" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#9cffd6;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-color="#ffd166" title="暖黄" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#ffd166;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-color="#ff9f80" title="橙粉" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#ff9f80;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-color="#d6b8ff" title="淡紫" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#d6b8ff;cursor:pointer;padding:0;flex:0 0 auto"></button>
+                    <button type="button" class="time-color-swatch" data-follow="1" title="使用自定义主题默认颜色" style="height:26px;padding:0 10px;border-radius:13px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#e8f4ff;font-size:12px;cursor:pointer;flex:0 0 auto">默认</button>
+                    <input id="cfgTimeColor" type="color" value="#ffffff" title="自定义颜色" style="width:44px;height:28px;padding:1px 2px;border-radius:8px;flex:0 0 auto;cursor:pointer">
+                  </div>
+                </label>
+              </div>
             </div>
           </div>
         </div>
@@ -274,6 +398,7 @@
         </div>
         <div class="cfg-actions">
           <button class="btn primary" id="btnSaveCfg" type="submit">保存设置</button>
+          <button class="btn ghost" id="btnCancelCfg" type="button" disabled>取消修改</button>
           <span class="sub" id="cfgHint">修改后点击保存，设备立即生效</span>
         </div>
       </form>
@@ -354,6 +479,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=50"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

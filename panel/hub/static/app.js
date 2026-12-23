@@ -306,6 +306,30 @@
       var pbo = $('cfgPowerBrightOut');
       if(pbo) pbo.textContent = (($('cfgPowerBright') || {}).value || pbPct) + '%';
       setVal('cfgPowerClock', src.power_save_clock_sec == null ? 10 : src.power_save_clock_sec);
+      if($('cfgTopBar')) $('cfgTopBar').checked = Number(src.top_bar == null ? 1 : src.top_bar) !== 0;
+      if($('cfgShowWeather')) $('cfgShowWeather').checked = Number(src.show_weather == null ? 1 : src.show_weather) !== 0;
+      if($('cfgShowCity')) $('cfgShowCity').checked = Number(src.show_city == null ? 0 : src.show_city) !== 0;
+      if($('cfgShowDate')) $('cfgShowDate').checked = Number(src.show_date == null ? 1 : src.show_date) !== 0;
+      if($('cfgShowWeekday')) $('cfgShowWeekday').checked = Number(src.show_weekday == null ? 1 : src.show_weekday) !== 0;
+      if($('cfgShowBattery')) $('cfgShowBattery').checked = Number(src.show_battery == null ? 1 : src.show_battery) !== 0;
+      if($('cfgShowWifi')) $('cfgShowWifi').checked = Number(src.show_wifi == null ? 1 : src.show_wifi) !== 0;
+      if($('cfgBottomBar')) $('cfgBottomBar').checked = Number(src.bottom_bar == null ? 1 : src.bottom_bar) !== 0;
+      if($('cfgShowLunar')) $('cfgShowLunar').checked = Number(src.show_lunar == null ? 1 : src.show_lunar) !== 0;
+      if($('cfgShowSolarTerm')) $('cfgShowSolarTerm').checked = Number(src.show_solar_term == null ? 1 : src.show_solar_term) !== 0;
+      if($('cfgShowFestival')) $('cfgShowFestival').checked = Number(src.show_festival == null ? 1 : src.show_festival) !== 0;
+      if($('cfgShowFestivalCountdown')) $('cfgShowFestivalCountdown').checked = Number(src.show_festival_countdown == null ? 1 : src.show_festival_countdown) !== 0;
+      if($('cfgShowNextAlarm')) $('cfgShowNextAlarm').checked = Number(src.show_next_alarm == null ? 1 : src.show_next_alarm) !== 0;
+      if($('cfgTimeFont')) $('cfgTimeFont').value = String(src.time_font == null ? 0 : src.time_font);
+      if($('cfgTimeSize')) $('cfgTimeSize').value = String(src.time_size == null ? 0 : src.time_size);
+      if($('cfgBottomFontSize')) $('cfgBottomFontSize').value = String(src.bottom_font_size == null ? 0 : src.bottom_font_size);
+      if($('cfgCustomBg')) $('cfgCustomBg').value = String(src.custom_bg == null ? 0 : src.custom_bg);
+      if($('cfgBoxColor')) $('cfgBoxColor').value = consoleRgb565ToHex(src.box_color == null ? 2247 : src.box_color);
+      if($('cfgBoxAlpha')) $('cfgBoxAlpha').value = String(src.box_alpha == null ? 60 : src.box_alpha);
+      if($('cfgBoxAlphaOut')) $('cfgBoxAlphaOut').textContent = (($('cfgBoxAlpha') || {}).value || 60) + '%';
+      if($('cfgTimeColorFollow')) $('cfgTimeColorFollow').checked = Number(src.time_color == null ? 0 : src.time_color) === 0;
+      if($('cfgTimeColor')) $('cfgTimeColor').value = consoleRgb565ToHex(src.time_color || 0xffffff);
+      if($('cfgShowSeconds')) $('cfgShowSeconds').checked = Number(src.show_seconds == null ? 0 : src.show_seconds) !== 0;
+      syncDisplayUi();
     }
 
     renderClockStyles();
@@ -406,7 +430,10 @@
   }
 
   /* ---------- 时钟设置 ---------- */
-  ['cfgIdle','cfgClock','cfgVoiceEnd','cfgEnabled','cfgSleepMode','cfgSleepSec','cfgPowerSave','cfgPowerPct','cfgPowerBright','cfgPowerClock']
+  ['cfgIdle','cfgClock','cfgVoiceEnd','cfgEnabled','cfgSleepMode','cfgSleepSec','cfgPowerSave','cfgPowerPct','cfgPowerBright','cfgPowerClock',
+   'cfgTopBar','cfgShowWeather','cfgShowCity','cfgShowDate','cfgShowWeekday','cfgShowBattery','cfgShowWifi',
+   'cfgBottomBar','cfgShowLunar','cfgShowSolarTerm','cfgShowFestival','cfgShowFestivalCountdown','cfgShowNextAlarm',
+   'cfgTimeFont','cfgTimeSize','cfgBottomFontSize','cfgTimeColorFollow','cfgTimeColor','cfgShowSeconds','cfgCustomBg','cfgBoxColor','cfgBoxAlpha']
     .forEach(function(id){
       var el = $(id);
       if(!el) return;
@@ -415,8 +442,8 @@
           syncCfgSwitchLabels();
           return;
         }
-        cfgDirty = true;
-        $('cfgHint').textContent = '有未保存的修改';
+        setCfgDirty(true);
+        if(id === 'cfgBoxAlpha' && $('cfgBoxAlphaOut')) $('cfgBoxAlphaOut').textContent = $('cfgBoxAlpha').value + '%';
         if(id === 'cfgEnabled' || id === 'cfgPowerSave') syncCfgSwitchLabels();
       }
       el.addEventListener('input', markDirty);
@@ -469,6 +496,87 @@
     });
   })();
 
+  function consoleRgb565ToHex(v){
+    v = Number(v || 0);
+    var r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31;
+    r = Math.round(r * 255 / 31); g = Math.round(g * 255 / 63); b = Math.round(b * 255 / 31);
+    return '#' + [r,g,b].map(function(x){ return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+  function consoleHexToRgb565(hex){
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if(!m) return 0xffffff;
+    var n = parseInt(m[1], 16);
+    var r = Math.round(((n >> 16) & 255) * 31 / 255);
+    var g = Math.round(((n >> 8) & 255) * 63 / 255);
+    var b = Math.round((n & 255) * 31 / 255);
+    return (r << 11) | (g << 5) | b;
+  }
+  function setCfgDirty(dirty){
+    cfgDirty = !!dirty;
+    var cancelBtn = $('btnCancelCfg');
+    if(cancelBtn) cancelBtn.disabled = !cfgDirty;
+    if($('cfgHint')) $('cfgHint').textContent = cfgDirty ? '有未保存的修改' : '修改后点击保存，设备立即生效';
+  }
+  (function initCancelCfg(){
+    var btn = $('btnCancelCfg');
+    if(!btn) return;
+    btn.addEventListener('click', async function(){
+      if(!cfgDirty || busy) return;
+      setCfgDirty(false);
+      await fetchHub();
+      syncCfgSwitchLabels();
+      syncDisplayUi();
+      toast('已取消未保存的修改');
+    });
+  })();
+  function syncDisplayUi(){
+    function setDis(id, on){
+      var el = $(id);
+      if(!el) return;
+      el.style.opacity = on ? '' : '0.45';
+      el.style.pointerEvents = on ? '' : 'none';
+      el.querySelectorAll('input,select').forEach(function(x){ x.disabled = !on; });
+    }
+    var top = $('cfgTopBar') ? $('cfgTopBar').checked : true;
+    var wx = $('cfgShowWeather') ? $('cfgShowWeather').checked : true;
+    ['cfgWrapShowWeather','cfgWrapShowDate','cfgWrapShowWeekday','cfgWrapShowBattery','cfgWrapShowWifi'].forEach(function(id){ setDis(id, top); });
+    setDis('cfgWrapShowCity', top && wx);
+    var bot = $('cfgBottomBar') ? $('cfgBottomBar').checked : true;
+    var fest = $('cfgShowFestival') ? $('cfgShowFestival').checked : true;
+    ['cfgWrapShowLunar','cfgWrapShowSolarTerm','cfgWrapShowFestival','cfgWrapShowNextAlarm'].forEach(function(id){ setDis(id, bot); });
+    setDis('cfgWrapShowFestivalCountdown', bot && fest);
+    var follow = $('cfgTimeColorFollow') ? $('cfgTimeColorFollow').checked : true;
+    if($('cfgTimeColorTxt')) $('cfgTimeColorTxt').textContent = follow ? '跟随主题' : '自定义';
+    var curCol = ($('cfgTimeColor') ? String($('cfgTimeColor').value || '') : '').toLowerCase();
+    document.querySelectorAll('.time-color-swatch').forEach(function(sb){
+      var act = sb.dataset.follow ? follow : (!follow && String(sb.dataset.color || '').toLowerCase() === curCol);
+      sb.style.outline = act ? '2px solid #5ad6ff' : 'none';
+      sb.style.outlineOffset = act ? '2px' : '0';
+    });
+    if($('cfgTopBarTxt')) $('cfgTopBarTxt').textContent = top ? '显示' : '关闭';
+    if($('cfgBottomBarTxt')) $('cfgBottomBarTxt').textContent = bot ? '显示' : '关闭';
+  }
+  ['cfgTopBar','cfgShowWeather','cfgBottomBar','cfgShowFestival','cfgTimeColorFollow'].forEach(function(id){
+    var el = $(id);
+    if(!el) return;
+    el.addEventListener('change', syncDisplayUi);
+  });
+  document.querySelectorAll('.time-color-swatch').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      if(this.dataset.follow){
+        if($('cfgTimeColorFollow')) $('cfgTimeColorFollow').checked = true;
+      } else {
+        if($('cfgTimeColorFollow')) $('cfgTimeColorFollow').checked = false;
+        if($('cfgTimeColor') && this.dataset.color) $('cfgTimeColor').value = this.dataset.color;
+      }
+      setCfgDirty(true);
+      syncDisplayUi();
+    });
+  });
+  if($('cfgTimeColor')) $('cfgTimeColor').addEventListener('input', function(){
+    if($('cfgTimeColorFollow')) $('cfgTimeColorFollow').checked = false;
+    syncDisplayUi();
+  });
   async function saveClockConfig(ev){
     if(ev) ev.preventDefault();
     if(busy) return;
@@ -480,18 +588,39 @@
         voice_end_sec: Number($('cfgVoiceEnd').value),
         enabled: $('cfgEnabled').checked ? 1 : 0,
         sleep_mode: $('cfgSleepMode').checked ? 1 : 0,
-        low_power_sec: Math.max(5, Math.min(3600, Number($('cfgSleepSec').value) || 60)),
+        low_power_sec: Math.max(0, Math.min(3600, Number($('cfgSleepSec').value) || 0)),
         power_save: $('cfgPowerSave').checked ? 1 : 0,
         power_save_pct: Number($('cfgPowerPct').value),
         power_save_bright: Math.max(10, Math.min(900, Math.round(Number($('cfgPowerBright').value) * 9))),
-        power_save_clock_sec: Number($('cfgPowerClock').value)
+        power_save_clock_sec: Number($('cfgPowerClock').value),
+        top_bar: $('cfgTopBar').checked ? 1 : 0,
+        show_weather: $('cfgShowWeather').checked ? 1 : 0,
+        show_city: $('cfgShowCity').checked ? 1 : 0,
+        show_date: $('cfgShowDate').checked ? 1 : 0,
+        show_weekday: $('cfgShowWeekday').checked ? 1 : 0,
+        show_battery: $('cfgShowBattery').checked ? 1 : 0,
+        show_wifi: $('cfgShowWifi').checked ? 1 : 0,
+        bottom_bar: $('cfgBottomBar').checked ? 1 : 0,
+        show_lunar: $('cfgShowLunar').checked ? 1 : 0,
+        show_solar_term: $('cfgShowSolarTerm').checked ? 1 : 0,
+        show_festival: $('cfgShowFestival').checked ? 1 : 0,
+        show_festival_countdown: $('cfgShowFestivalCountdown').checked ? 1 : 0,
+        show_next_alarm: $('cfgShowNextAlarm').checked ? 1 : 0,
+        time_font: Number($('cfgTimeFont').value) || 0,
+        time_color: $('cfgTimeColorFollow').checked ? 0 : consoleHexToRgb565($('cfgTimeColor').value),
+        time_size: Number($('cfgTimeSize').value) || 0,
+        show_seconds: $('cfgShowSeconds').checked ? 1 : 0,
+        bottom_font_size: Number($('cfgBottomFontSize').value) || 0,
+        custom_bg: Number($('cfgCustomBg').value) || 0,
+        box_color: consoleHexToRgb565($('cfgBoxColor').value),
+        box_alpha: Math.max(0, Math.min(100, Number($('cfgBoxAlpha').value) || 0))
       };
       var r = await api('api/config', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify(payload)
       });
       if(!r.ok || r.data.ok === false) throw new Error(r.data.error || '保存失败');
-      cfgDirty = false;
+      setCfgDirty(false);
       $('cfgHint').textContent = '已保存并生效';
       toast('时间设置已保存并生效');
       await fetchHub();
