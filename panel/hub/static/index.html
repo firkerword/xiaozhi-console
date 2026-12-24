@@ -380,6 +380,22 @@
             </div>
           </div>
         </div>
+        <div id="schedCfgSection" style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
+          <div class="card-head" style="margin-bottom:8px">
+            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">定时切换时钟</h3>
+            <span class="hint">总开关 + 自定义时间与目标时钟；到点自动切换待机时钟，最多 8 条</span>
+          </div>
+          <div class="cfg-grid" style="margin-bottom:8px;max-width:320px">
+            <label class="cfg-field">定时切换
+              <span class="cfg-switch-line"><span id="schedEnabledTxt">关闭</span><input id="schedEnabled" class="dev-switch" type="checkbox"></span>
+            </label>
+          </div>
+          <div id="schedRows" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px"></div>
+          <div class="cfg-actions" style="margin-top:0">
+            <button class="btn" id="btnSchedAdd" type="button">添加时间</button>
+            <span class="hint" id="schedHint">最多 8 条；关闭总开关时全部不生效</span>
+          </div>
+        </div>
         <div style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
           <div class="card-head" style="margin-bottom:8px">
             <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">亮度设置</h3>

@@ -330,6 +330,7 @@
       if($('cfgTimeColor')) $('cfgTimeColor').value = consoleRgb565ToHex(src.time_color || 0xffffff);
       if($('cfgShowSeconds')) $('cfgShowSeconds').checked = Number(src.show_seconds == null ? 0 : src.show_seconds) !== 0;
       syncDisplayUi();
+      consoleApplyScheduleState(src);
     }
 
     renderClockStyles();
@@ -582,6 +583,7 @@
     if(busy) return;
     busy = true; $('btnSaveCfg').disabled = true;
     try{
+      var schedItems = consoleCollectScheduleItems();
       var payload = {
         idle_sec: Number($('cfgIdle').value),
         clock_sec: Number($('cfgClock').value),
@@ -613,7 +615,9 @@
         bottom_font_size: Number($('cfgBottomFontSize').value) || 0,
         custom_bg: Number($('cfgCustomBg').value) || 0,
         box_color: consoleHexToRgb565($('cfgBoxColor').value),
-        box_alpha: Math.max(0, Math.min(100, Number($('cfgBoxAlpha').value) || 0))
+        box_alpha: Math.max(0, Math.min(100, Number($('cfgBoxAlpha').value) || 0)),
+        schedule_enabled: $('schedEnabled').checked ? 1 : 0,
+        schedule_items: schedItems
       };
       var r = await api('api/config', {
         method:'POST', headers:{'Content-Type':'application/json'},
@@ -630,6 +634,83 @@
       busy = false; $('btnSaveCfg').disabled = false;
     }
   }
+
+  /* ---------- 定时切换时钟 ---------- */
+  function consoleParseSchedItems(str){
+    if(!str) return [];
+    return String(str).split(';').filter(function(s){ return s.length > 0; }).map(function(seg){
+      var p = seg.split(',');
+      return { time: p[0] || '07:00', style: p[1] || 'forest' };
+    });
+  }
+  function consoleSchedHint(dirty){
+    var h = $('schedHint');
+    if(!h) return;
+    var rows = document.querySelectorAll('#schedRows .sched-row');
+    h.textContent = dirty ? '有未保存的修改' : ('共 ' + rows.length + ' 条；最多 8 条；关闭总开关时全部不生效');
+  }
+  function consoleAddSchedRow(time, style){
+    var box = $('schedRows');
+    if(!box) return;
+    if(box.children.length >= 8){ toast('最多添加 8 条定时'); return; }
+    var styles = (hub && hub.styles && hub.styles.styles) || [];
+    var row = document.createElement('div');
+    row.className = 'sched-row';
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+    var ti = document.createElement('input');
+    ti.type = 'time'; ti.className = 'sched-time'; ti.value = time || '07:00';
+    ti.style.cssText = 'width:130px;height:38px;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:0 10px;font-size:13px';
+    var se = document.createElement('select');
+    se.className = 'sched-style dev-select';
+    se.style.cssText = 'flex:1;min-width:140px;max-width:240px;height:38px';
+    styles.forEach(function(s){
+      var o = document.createElement('option');
+      o.value = s.id; o.textContent = s.name;
+      se.appendChild(o);
+    });
+    if(style) se.value = style;
+    var del = document.createElement('button');
+    del.type = 'button'; del.className = 'btn ghost'; del.textContent = '删除';
+    del.style.cssText = 'height:38px;padding:0 12px';
+    ti.addEventListener('input', function(){ setCfgDirty(true); consoleSchedHint(true); });
+    se.addEventListener('change', function(){ setCfgDirty(true); consoleSchedHint(true); });
+    del.addEventListener('click', function(){ row.remove(); setCfgDirty(true); consoleSchedHint(true); });
+    row.appendChild(ti); row.appendChild(se); row.appendChild(del);
+    box.appendChild(row);
+  }
+  function consoleApplyScheduleState(src){
+    if(!$('schedEnabled')) return;
+    $('schedEnabled').checked = Number(src.schedule_enabled == null ? 0 : src.schedule_enabled) !== 0;
+    if($('schedEnabledTxt')) $('schedEnabledTxt').textContent = $('schedEnabled').checked ? '启用' : '关闭';
+    var box = $('schedRows');
+    if(box){
+      box.innerHTML = '';
+      consoleParseSchedItems(src.schedule_items || '').forEach(function(it){ consoleAddSchedRow(it.time, it.style); });
+    }
+    consoleSchedHint(false);
+  }
+  function consoleCollectScheduleItems(){
+    var rows = document.querySelectorAll('#schedRows .sched-row');
+    var arr = [], seen = {};
+    for(var i = 0; i < rows.length; i++){
+      var t = rows[i].querySelector('.sched-time').value;
+      var s = rows[i].querySelector('.sched-style').value;
+      if(!/^\d{2}:\d{2}$/.test(t)) throw new Error('时间格式应为 HH:MM');
+      if(seen[t]) throw new Error('时间不能重复: ' + t);
+      seen[t] = 1;
+      arr.push(t + ',' + s);
+    }
+    return arr.join(';');
+  }
+  if($('schedEnabled')) $('schedEnabled').addEventListener('change', function(){
+    if($('schedEnabledTxt')) $('schedEnabledTxt').textContent = this.checked ? '启用' : '关闭';
+    setCfgDirty(true); consoleSchedHint(true);
+  });
+  if($('btnSchedAdd')) $('btnSchedAdd').addEventListener('click', function(){
+    var styles = (hub && hub.styles && hub.styles.styles) || [];
+    consoleAddSchedRow('07:00', styles.length ? styles[0].id : 'forest');
+    setCfgDirty(true); consoleSchedHint(true);
+  });
   $('clockCfgForm').addEventListener('submit', saveClockConfig);
 
   /* ---------- 微聊（设备 wxbridge :8095 代理） ---------- */
