@@ -1064,6 +1064,11 @@
   /* ---------- 歌曲库（HA 存歌，设备按需拉取） ---------- */
   var musicSongs = [];
   var musicUploading = false;
+  var musicPlayer = { id: null, seeking: false };
+  var musicSearchResults = [];
+  var musicSearching = false;
+  var musicFavBusy = '';
+  var musicSearchDone = false;
   function musicFmtSize(n){
     n = Number(n || 0);
     if(n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + ' MB';
@@ -1074,6 +1079,345 @@
     sec = Math.round(Number(sec || 0));
     if(!sec) return '--';
     return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+  }
+  function musicClock(sec){
+    sec = Math.max(0, Math.floor(Number(sec || 0)));
+    if(!isFinite(sec)) sec = 0;
+    return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+  }
+  function musicSongById(id){
+    for(var i = 0; i < musicSongs.length; i++){ if(musicSongs[i].id === id) return musicSongs[i]; }
+    return null;
+  }
+  function musicSongIndex(id){
+    for(var i = 0; i < musicSongs.length; i++){ if(musicSongs[i].id === id) return i; }
+    return -1;
+  }
+  function musicPlayerSyncRows(){
+    var a = $('musicAudio');
+    var playing = !!(musicPlayer.id && a && !a.paused && !a.ended);
+    document.querySelectorAll('[data-music-play]').forEach(function(btn){
+      var rid = btn.getAttribute('data-music-play');
+      var cur = rid === musicPlayer.id;
+      var row = btn.closest('.music-row');
+      if(row){
+        row.classList.toggle('is-current', cur);
+        row.classList.toggle('is-playing', cur && playing);
+      }
+      btn.textContent = cur ? (playing ? '暂停' : '继续播放') : '播放';
+    });
+  }
+  function musicPlayerUpdateTime(){
+    var a = $('musicAudio');
+    if(!a) return;
+    var cur = Number(a.currentTime || 0);
+    var dur = (isFinite(a.duration) && a.duration > 0) ? Number(a.duration) : 0;
+    if($('mpSeek') && !musicPlayer.seeking){
+      $('mpSeek').value = dur > 0 ? Math.round(cur / dur * 1000) : 0;
+    }
+    if($('mpCur')) $('mpCur').textContent = musicClock(cur);
+    if($('mpDur')){
+      if(dur > 0) $('mpDur').textContent = musicClock(dur);
+      else {
+        var s = musicSongById(musicPlayer.id);
+        $('mpDur').textContent = s && s.duration ? musicFmtDur(s.duration) : '0:00';
+      }
+    }
+  }
+  function musicPlayerRender(){
+    var a = $('musicAudio');
+    var song = musicSongById(musicPlayer.id);
+    var playing = !!(song && a && !a.paused && !a.ended);
+    if(!song && musicPlayer.id){ musicPlayer.id = null; }
+    if($('mpTitle')) $('mpTitle').textContent = song ? song.title : '未选择歌曲';
+    if($('mpSub')){
+      if(song){
+        var idx = musicSongIndex(song.id);
+        var tag = (song.source === 'free' || song.source === 'miyin') ? '在线缓存' : '本地上传';
+        var extra = song.singer ? (' · ' + song.singer) : '';
+        $('mpSub').textContent = (idx + 1) + ' / ' + musicSongs.length + ' · ' + tag + extra + ' · ' + musicFmtSize(song.size) + ' · ' + musicFmtDur(song.duration);
+      }else{
+        $('mpSub').textContent = musicSongs.length ? '在下方歌曲列表点击「播放」开始' : '歌曲库为空，请先上传歌曲';
+      }
+    }
+    if($('mpToggle')){
+      $('mpToggle').disabled = !song;
+      $('mpToggle').classList.toggle('is-playing', playing);
+      $('mpToggle').title = playing ? '暂停' : '播放';
+    }
+    if($('mpPrev')) $('mpPrev').disabled = !musicSongs.length;
+    if($('mpNext')) $('mpNext').disabled = !musicSongs.length;
+    if($('mpMute')) $('mpMute').classList.toggle('is-muted', !!(a && (a.muted || a.volume === 0)));
+    if(a){
+      var vol = Math.round((a.muted ? 0 : a.volume) * 100);
+      if($('mpVolume')) $('mpVolume').value = vol;
+      if($('mpVolTxt')) $('mpVolTxt').textContent = vol + '%';
+    }
+    musicPlayerUpdateTime();
+    musicPlayerSyncRows();
+  }
+  function musicPlayerPlay(id, autoplay){
+    var a = $('musicAudio');
+    var song = musicSongById(id);
+    if(!a || !song) return;
+    if(musicPlayer.id === id){
+      if(autoplay !== false && a.paused){
+        var pr = a.play();
+        if(pr && pr.catch) pr.catch(function(e){ toast('播放失败：' + (e && e.message || e)); musicPlayerRender(); });
+      }
+      musicPlayerRender();
+      return;
+    }
+    musicPlayer.id = id;
+    musicPlayer.seeking = false;
+    a.src = BASE + 'panel/api/music/file/' + encodeURIComponent(song.id);
+    if($('mpSeek')) $('mpSeek').value = 0;
+    a.load();
+    musicPlayerRender();
+    if(autoplay !== false){
+      var p = a.play();
+      if(p && p.catch) p.catch(function(e){ toast('播放失败：' + (e && e.message || e)); musicPlayerRender(); });
+    }
+  }
+  function musicPlayerToggle(){
+    var a = $('musicAudio');
+    if(!a) return;
+    if(!musicPlayer.id){
+      if(musicSongs.length) musicPlayerPlay(musicSongs[0].id, true);
+      return;
+    }
+    if(a.paused){
+      var p = a.play();
+      if(p && p.catch) p.catch(function(e){ toast('播放失败：' + (e && e.message || e)); musicPlayerRender(); });
+    }else{
+      a.pause();
+    }
+  }
+  function musicPlayerStep(delta){
+    if(!musicSongs.length) return;
+    var idx = musicSongIndex(musicPlayer.id);
+    if(idx < 0) idx = delta > 0 ? -1 : 0;
+    var next = (idx + delta + musicSongs.length) % musicSongs.length;
+    musicPlayerPlay(musicSongs[next].id, true);
+  }
+  function musicPlayerRowClick(id){
+    var a = $('musicAudio');
+    if(musicPlayer.id === id && a){
+      if(a.paused) musicPlayerPlay(id, true);
+      else a.pause();
+      return;
+    }
+    musicPlayerPlay(id, true);
+  }
+  function musicPlayerSaveVolume(){
+    var a = $('musicAudio');
+    if(!a) return;
+    try{ localStorage.setItem('xconsole_music_volume', String(Math.round(a.volume * 100))); }catch(e){}
+  }
+  function musicPlayerInit(){
+    var a = $('musicAudio');
+    if(!a || a.getAttribute('data-bound') === '1') return;
+    a.setAttribute('data-bound', '1');
+    var saved = 80;
+    try{
+      var raw = localStorage.getItem('xconsole_music_volume');
+      if(raw !== null && raw !== '' && isFinite(Number(raw))) saved = Number(raw);
+    }catch(e){}
+    saved = Math.max(0, Math.min(100, Math.round(Number(saved) || 0)));
+    a.volume = saved / 100;
+    a.muted = false;
+
+    a.addEventListener('play', musicPlayerRender);
+    a.addEventListener('pause', musicPlayerRender);
+    a.addEventListener('timeupdate', function(){ if(!musicPlayer.seeking) musicPlayerUpdateTime(); });
+    a.addEventListener('loadedmetadata', musicPlayerRender);
+    a.addEventListener('durationchange', musicPlayerRender);
+    a.addEventListener('volumechange', function(){ musicPlayerSaveVolume(); musicPlayerRender(); });
+    a.addEventListener('ended', function(){
+      if(!musicSongs.length){ musicPlayerRender(); return; }
+      var idx = musicSongIndex(musicPlayer.id);
+      var next = musicSongs[(idx + 1 + musicSongs.length) % musicSongs.length];
+      musicPlayerPlay(next.id, true);
+    });
+    a.addEventListener('error', function(){
+      if(!musicPlayer.id) return;
+      toast('播放失败：歌曲文件加载失败，可能已被删除');
+      musicPlayerRender();
+    });
+
+    if($('mpToggle')) $('mpToggle').addEventListener('click', musicPlayerToggle);
+    if($('mpPrev')) $('mpPrev').addEventListener('click', function(){ musicPlayerStep(-1); });
+    if($('mpNext')) $('mpNext').addEventListener('click', function(){ musicPlayerStep(1); });
+    if($('mpMute')) $('mpMute').addEventListener('click', function(){
+      a.muted = !a.muted;
+      if(!a.muted && a.volume === 0) a.volume = 0.5;
+      musicPlayerRender();
+    });
+    if($('mpVolume')) $('mpVolume').addEventListener('input', function(){
+      var v = Math.max(0, Math.min(100, Number(this.value) || 0));
+      a.muted = false;
+      a.volume = v / 100;
+    });
+    if($('mpSeek')){
+      $('mpSeek').addEventListener('input', function(){
+        musicPlayer.seeking = true;
+        var dur = (isFinite(a.duration) && a.duration > 0) ? Number(a.duration) : 0;
+        if($('mpCur')) $('mpCur').textContent = musicClock(dur * (Number(this.value) || 0) / 1000);
+      });
+      $('mpSeek').addEventListener('change', function(){
+        var dur = (isFinite(a.duration) && a.duration > 0) ? Number(a.duration) : 0;
+        if(dur > 0){
+          try{ a.currentTime = dur * (Number(this.value) || 0) / 1000; }catch(e){}
+        }
+        musicPlayer.seeking = false;
+        musicPlayerUpdateTime();
+      });
+    }
+    musicPlayerRender();
+  }
+  function musicPlayerAfterList(){
+    var a = $('musicAudio');
+    if(musicPlayer.id && !musicSongById(musicPlayer.id)){
+      musicPlayer.id = null;
+      if(a){ a.pause(); a.removeAttribute('src'); a.load(); }
+      if($('mpSeek')) $('mpSeek').value = 0;
+    }
+    renderMusicList();
+    renderMusicFavorites();
+    renderMusicSearchResults();
+    musicPlayerRender();
+  }
+  function renderMusicFavorites(){
+    var box = $('musicFavList');
+    if(!box) return;
+    var favs = musicSongs.filter(function(s){ return !!s.favorite; });
+    if($('musicFavHint')) $('musicFavHint').textContent = favs.length ? ('共 ' + favs.length + ' 首 · 语音点歌优先') : '暂无收藏';
+    if(!favs.length){
+      box.innerHTML = '<div class="hint">还没有收藏歌曲。可以在上方搜索后点「收藏」加入。</div>';
+      return;
+    }
+    box.innerHTML = favs.map(function(s, i){
+      var tag = (s.source === 'free' || s.source === 'miyin') ? '在线缓存' : '本地上传';
+      var extra = s.singer ? (' · ' + s.singer) : '';
+      return '<div class="music-row">' +
+        '<div class="music-main">' +
+          '<div class="music-title">★ ' + (i + 1) + '. ' + esc(s.title) + '</div>' +
+          '<div class="hint">' + esc(tag + extra) + ' · ' + musicFmtSize(s.size) + ' · 时长 ' + musicFmtDur(s.duration) + '</div>' +
+        '</div>' +
+        '<div class="music-actions">' +
+          '<button class="btn sm mp-row-play" type="button" data-music-play="' + esc(s.id) + '">播放</button>' +
+          '<button class="btn sm ghost" type="button" data-music-unfav="' + esc(s.id) + '" data-music-title="' + esc(s.title) + '">取消收藏</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    box.querySelectorAll('[data-music-play]').forEach(function(btn){
+      btn.addEventListener('click', function(){ musicPlayerRowClick(btn.getAttribute('data-music-play')); });
+    });
+    box.querySelectorAll('[data-music-unfav]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        musicFavoriteRemove(btn.getAttribute('data-music-unfav'), btn.getAttribute('data-music-title') || '');
+      });
+    });
+    musicPlayerSyncRows();
+  }
+  function renderMusicSearchResults(){
+    var box = $('musicSearchResult');
+    if(!box) return;
+    if(musicSearching){
+      box.innerHTML = '<span class="hint">正在搜索在线歌曲，请稍候…</span>';
+      return;
+    }
+    if(!musicSearchDone){
+      box.innerHTML = '<span class="hint">输入歌名搜索，点「收藏」即可加入收藏夹</span>';
+      return;
+    }
+    if(!musicSearchResults.length){
+      box.innerHTML = '<span class="hint">没有搜索到匹配歌曲，换个关键词试试</span>';
+      return;
+    }
+    box.innerHTML = musicSearchResults.map(function(c, i){
+      var meta = [];
+      if(c.artist) meta.push(c.artist);
+      if(c.album) meta.push(c.album);
+      if(c.source_name) meta.push(c.source_name);
+      if(c.duration) meta.push('时长 ' + musicFmtDur(c.duration));
+      var busy = musicFavBusy === String(i);
+      var btn = c.favorite
+        ? '<button class="btn sm" type="button" disabled>已收藏</button>'
+        : '<button class="btn sm primary" type="button" data-music-fav="' + i + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '收藏中…' : '收藏') + '</button>';
+      return '<div class="music-row music-search-item">' +
+        '<div class="music-main">' +
+          '<div class="music-title">' + esc(c.title || '未知歌曲') + '</div>' +
+          '<div class="hint">' + esc(meta.join(' · ')) + '</div>' +
+        '</div>' +
+        '<div class="music-actions">' + btn + '</div>' +
+      '</div>';
+    }).join('');
+    box.querySelectorAll('[data-music-fav]').forEach(function(btn){
+      btn.addEventListener('click', function(){ musicFavoriteAdd(Number(btn.getAttribute('data-music-fav'))); });
+    });
+  }
+  async function musicSearch(){
+    if(musicSearching) return;
+    var q = ($('musicSearchInput') && $('musicSearchInput').value || '').trim();
+    if(!q){ toast('请输入要搜索的歌名或歌手'); return; }
+    musicSearching = true;
+    musicSearchDone = true;
+    musicSearchResults = [];
+    var searchFailed = false;
+    if($('musicSearchBtn')) $('musicSearchBtn').disabled = true;
+    renderMusicSearchResults();
+    try{
+      var r = await api('panel/api/music/search?q=' + encodeURIComponent(q));
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      musicSearchResults = d.results || [];
+      if(!musicSearchResults.length) toast('没有搜索到匹配歌曲，换个关键词试试');
+    }catch(e){
+      searchFailed = true;
+      musicSearchResults = [];
+      var box = $('musicSearchResult');
+      if(box) box.innerHTML = '<div class="music-probe-fail">搜索失败：' + esc(e && e.message || e) + '</div>';
+      toast('搜索失败：' + (e && e.message || e));
+    }finally{
+      musicSearching = false;
+      if($('musicSearchBtn')) $('musicSearchBtn').disabled = false;
+      if(!searchFailed) renderMusicSearchResults();
+    }
+  }
+  async function musicFavoriteAdd(idx){
+    var c = musicSearchResults[idx];
+    if(!c || musicFavBusy !== '') return;
+    musicFavBusy = String(idx);
+    renderMusicSearchResults();
+    try{
+      var r = await api('panel/api/music/favorite/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({candidate: c})});
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      c.favorite = true;
+      if(d.song && d.song.id) c.library_id = d.song.id;
+      toast('已收藏《' + (c.title || '') + '》，语音点歌会优先播放');
+      await musicRefresh(false);
+    }catch(e){
+      toast('收藏失败：' + (e && e.message || e));
+    }finally{
+      musicFavBusy = '';
+      renderMusicSearchResults();
+      musicPlayerRender();
+    }
+  }
+  async function musicFavoriteRemove(id, title){
+    if(!id) return;
+    try{
+      var r = await api('panel/api/music/favorite/remove', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id: id})});
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      musicSearchResults.forEach(function(c){ if(c.library_id === id) c.favorite = false; });
+      toast('已取消收藏《' + (title || '') + '》');
+      await musicRefresh(false);
+    }catch(e){
+      toast('取消收藏失败：' + (e && e.message || e));
+    }
   }
   function renderMusicList(){
     var box = $('musicList');
@@ -1092,28 +1436,35 @@
       var src = BASE + 'panel/api/music/file/' + encodeURIComponent(s.id);
       var aliases = (s.aliases && s.aliases.length) ? ('别名：' + s.aliases.join('、')) : '';
       var tag = (s.source === 'free' || s.source === 'miyin') ? ('在线缓存' + (s.singer ? (' · ' + s.singer) : '')) : '本地上传';
+      if(s.favorite) tag = '★ 已收藏 · ' + tag;
       return '<div class="music-row">' +
         '<div class="music-main">' +
           '<div class="music-title">' + (i + 1) + '. ' + esc(s.title) + '</div>' +
           '<div class="hint">' + musicFmtSize(s.size) + ' · 时长 ' + musicFmtDur(s.duration) + ' · ' + esc(tag) + (aliases ? ' · ' + esc(aliases) : '') + '</div>' +
-          '<audio controls preload="none" src="' + esc(src) + '"></audio>' +
         '</div>' +
-        '<div class="music-actions"><button class="btn sm danger" type="button" data-music-del="' + esc(s.id) + '" data-music-title="' + esc(s.title) + '">删除</button></div>' +
+        '<div class="music-actions">' +
+          '<button class="btn sm mp-row-play" type="button" data-music-play="' + esc(s.id) + '">播放</button>' +
+          '<button class="btn sm danger" type="button" data-music-del="' + esc(s.id) + '" data-music-title="' + esc(s.title) + '">删除</button>' +
+        '</div>' +
       '</div>';
     }).join('');
     box.innerHTML = rows;
+    box.querySelectorAll('[data-music-play]').forEach(function(btn){
+      btn.addEventListener('click', function(){ musicPlayerRowClick(btn.getAttribute('data-music-play')); });
+    });
     box.querySelectorAll('[data-music-del]').forEach(function(btn){
       btn.addEventListener('click', function(){
         musicDelete(btn.getAttribute('data-music-del'), btn.getAttribute('data-music-title') || '');
       });
     });
+    musicPlayerSyncRows();
   }
   async function musicRefresh(showToast){
     try{
       var r = await api('panel/api/music/list');
       if(!r.ok || (r.data && r.data.ok === false)) throw new Error((r.data && r.data.error) || '加载失败');
       musicSongs = (r.data && r.data.songs) || [];
-      renderMusicList();
+      musicPlayerAfterList();
       if(showToast) toast('歌曲列表已刷新');
     }catch(e){
       var box = $('musicList');
@@ -1163,6 +1514,9 @@
       await musicRefresh(false);
     }catch(e){ toast('删除失败：' + e.message); }
   }
+  musicPlayerInit();
+  if($('musicSearchBtn')) $('musicSearchBtn').addEventListener('click', musicSearch);
+  if($('musicSearchInput')) $('musicSearchInput').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); musicSearch(); } });
   if($('btnMusicUpload')) $('btnMusicUpload').addEventListener('click', musicUpload);
   if($('btnMusicRefresh')) $('btnMusicRefresh').addEventListener('click', function(){ musicRefresh(true); });
 

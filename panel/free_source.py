@@ -619,6 +619,111 @@ def resolve_to_library(query, cfg=None):
     return _resolve(query, cfg, None)
 
 
+def search_candidates(query, cfg=None, limit=8):
+    """在线搜索歌曲候选列表（不下载），供 HA 控制台收藏夹使用。"""
+    cfg = cfg or {}
+    q = _clean_query(query)
+    if not q:
+        return {"query": "", "results": []}
+    deadline = time.time() + 8.0
+    variants = [q]
+    if "的" in q:
+        alt = re.sub(r"的+", " ", q).strip()
+        if alt and alt not in variants:
+            variants.append(alt)
+    results = []
+    seen = set()
+    for src in _platforms_for(cfg):
+        if time.time() >= deadline or len(results) >= limit:
+            break
+        label = SRC_LABELS.get(src, src)
+        search_fn = SOURCE_FUNCS[src][0]
+        ranked = []
+        for sq in variants:
+            if time.time() >= deadline:
+                break
+            try:
+                songs = search_fn(sq, limit=8, timeout=min(3.5, max(1.0, deadline - time.time())))
+            except Exception as e:
+                logger.info("free search %s failed q=%r: %s", src, q, e)
+                continue
+            ranked = _rank_candidates(sq, songs)
+            if not ranked and songs:
+                ranked = _rank_candidates_relaxed(sq, songs)
+            if ranked:
+                break
+        for s in ranked[:6]:
+            title = str(s.get("title") or "").strip()
+            artist = str(s.get("artist") or "").strip()
+            if not title:
+                continue
+            key = (_normalize(title), _normalize(artist))
+            if key in seen:
+                continue
+            seen.add(key)
+            results.append({
+                "source": src,
+                "source_name": label,
+                "song_id": str(s.get("song_id") or ""),
+                "title": title,
+                "artist": artist or "未知歌手",
+                "album": str(s.get("album") or ""),
+                "duration": s.get("duration") or 0,
+            })
+            if len(results) >= limit:
+                break
+    return {"query": q, "results": results}
+
+
+def favorite_candidate(candidate, cfg=None):
+    """把用户选中的在线搜索结果下载转码并加入歌曲库，同时标记为收藏。"""
+    if not isinstance(candidate, dict):
+        raise ValueError("缺少歌曲信息")
+    src = str(candidate.get("source") or "").strip().lower()
+    if src not in SOURCE_FUNCS:
+        raise ValueError("不支持的在线音源")
+    title = music_store._sanitize_title(str(candidate.get("title") or ""))
+    artist = str(candidate.get("artist") or "").strip()
+    if not title:
+        raise ValueError("缺少歌名")
+    existing = music_store.find_matching(title, artist)
+    if existing and music_store.get_song_file(existing.get("id")):
+        return music_store.set_favorite(existing.get("id"), True)
+    song = {
+        "source": src,
+        "song_id": str(candidate.get("song_id") or "").strip(),
+        "title": title,
+        "artist": artist or "未知歌手",
+        "album": str(candidate.get("album") or ""),
+        "duration": candidate.get("duration") or 0,
+    }
+    if not song["song_id"]:
+        raise ValueError("缺少音源歌曲 ID")
+    play_fn = SOURCE_FUNCS[src][1]
+    url, quality = play_fn(song, timeout=8.0)
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        raise FreeSourceError("音源未返回播放直链")
+    data = _download_source(url, timeout=20.0)
+    aliases_list = []
+    for x in (artist, (title + " " + artist).strip(), (artist + " " + title).strip()):
+        if x and x not in aliases_list:
+            aliases_list.append(x[:40])
+    entry = music_store.add_song(
+        "free_%s%s" % (src, _detect_ext(data)), data,
+        title=title, aliases=",".join(aliases_list[:4]),
+        extra={
+            "source": "free",
+            "free_source": src,
+            "free_song_name": title[:120],
+            "free_singer": artist[:120],
+            "free_quality": str(quality or "128k"),
+            "favorite": True,
+            "favorited_at": int(time.time()),
+        },
+    )
+    return entry
+
+
 def probe(query, cfg=None):
     trace = []
     t0 = time.time()

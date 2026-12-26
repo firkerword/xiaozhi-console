@@ -385,6 +385,51 @@ def _api_music_delete(handler, xwebd, body, query):
     return {"ok": True}
 
 
+@_api_route("GET", "/api/music/search")
+def _api_music_search(handler, xwebd, body, query):
+    q = ""
+    if isinstance(query, dict):
+        q = (query.get("q") or [""])[0]
+    q = str(q or "").strip()
+    if not q:
+        return {"ok": False, "error": "请输入歌名或歌手"}, 400
+    try:
+        info = miyin_source.search_candidates(q)
+        return {"ok": True, **info}
+    except Exception as e:
+        logger.warning("music search failed: %s", e)
+        return {"ok": False, "error": "搜索失败：%s" % str(e)[:160]}, 502
+
+
+@_api_route("POST", "/api/music/favorite/add")
+def _api_music_favorite_add(handler, xwebd, body, query):
+    candidate = (body or {}).get("candidate") if isinstance(body, dict) else None
+    if not isinstance(candidate, dict):
+        return {"ok": False, "error": "缺少歌曲信息"}, 400
+    try:
+        song = miyin_source.favorite_candidate(candidate)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}, 400
+    except Exception as e:
+        logger.warning("music favorite add failed: %s", e)
+        return {"ok": False, "error": "收藏失败：%s" % str(e)[:160]}, 502
+    if not song:
+        return {"ok": False, "error": "收藏失败，请换一个搜索结果重试"}, 502
+    return {"ok": True, "song": song}
+
+
+@_api_route("POST", "/api/music/favorite/remove")
+def _api_music_favorite_remove(handler, xwebd, body, query):
+    sid = (body or {}).get("id", "") if isinstance(body, dict) else ""
+    try:
+        song = music_store.set_favorite(sid, False)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 500
+    if not song:
+        return {"ok": False, "error": "歌曲不存在"}, 404
+    return {"ok": True, "song": song}
+
+
 @_api_route("GET", "/api/music/miyin")
 def _api_music_miyin_get(handler, xwebd, body, query):
     try:

@@ -627,6 +627,59 @@ html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
   .music-tip-row{flex-direction:column;gap:2px}
   .music-tip-row b{flex:none}
 }
+/* ---------- 音乐播放器控制器 ---------- */
+.music-player-card{display:flex;flex-direction:column;gap:12px}
+.mp-now{display:flex;align-items:center;gap:12px;min-width:0}
+.mp-cover{width:52px;height:52px;flex:0 0 52px;border-radius:13px;display:flex;align-items:center;justify-content:center;color:#06111f;background:linear-gradient(135deg,#6fe0ff,#8aa0ff);box-shadow:0 8px 20px rgba(80,170,255,.22)}
+.mp-cover svg{width:26px;height:26px}
+.mp-meta{min-width:0;flex:1}
+.mp-title{font-size:15px;font-weight:750;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-sub{font-size:12px;color:var(--dim);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-progress{display:flex;align-items:center;gap:10px}
+.mp-time{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;min-width:36px;text-align:center}
+.mp-range{accent-color:var(--accent);cursor:pointer}
+.mp-seek{flex:1;min-width:0;height:4px}
+.mp-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mp-buttons{display:flex;align-items:center;gap:10px}
+.mp-btn{appearance:none;border:1px solid var(--line);background:var(--panel-2);color:var(--txt);width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:.15s;padding:0;flex:0 0 auto}
+.mp-btn svg{width:18px;height:18px}
+.mp-btn:hover{border-color:var(--accent);color:var(--accent);background:var(--panel-3)}
+.mp-btn:disabled{opacity:.4;cursor:not-allowed}
+.mp-btn.mp-play{width:48px;height:48px;border-color:transparent;background:linear-gradient(135deg,#6fe0ff,#8aa0ff);color:#06111f;box-shadow:0 6px 18px rgba(80,170,255,.25)}
+.mp-btn.mp-play:hover{color:#06111f;filter:brightness(1.05)}
+.mp-btn.mp-play svg{width:22px;height:22px}
+.mp-btn.mp-btn-sm{width:34px;height:34px}
+.mp-btn .ic-pause{display:none}
+.mp-btn.is-playing .ic-play{display:none}
+.mp-btn.is-playing .ic-pause{display:block}
+.mp-btn .ic-mute{display:none}
+.mp-btn.is-muted .ic-vol{display:none}
+.mp-btn.is-muted .ic-mute{display:block}
+.mp-volume{display:flex;align-items:center;gap:8px;min-width:180px;flex:1 1 180px;justify-content:flex-end}
+.mp-vol{flex:1;max-width:140px;min-width:70px}
+.mp-vol-txt{font-size:11.5px;color:var(--dim);min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.music-row.is-current{border-color:var(--accent);background:rgba(90,214,255,.08)}
+.music-row.is-playing .music-title{color:var(--accent)}
+.music-actions{display:flex;align-items:center;gap:8px}
+.mp-row-play{min-width:66px}
+@media (max-width:520px){.mp-volume{flex:1 0 100%;justify-content:flex-start}.mp-vol{max-width:none}}
+.music-search-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.music-search-row input{flex:1 1 240px;min-width:0;height:36px;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:0 12px;font-size:13px;outline:none}
+.music-search-row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(90,214,255,.12)}
+.music-search-row .btn{flex:0 0 auto;width:auto;padding:7px 14px}
+.music-search-result{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto;padding-right:2px}
+.music-fav-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.music-fav-head b{font-size:12.5px;color:var(--accent)}
+.music-search-item{background:rgba(10,18,32,.22)}
+.music-search-item .music-title{font-size:13.5px}
+.music-fav-list{margin-top:0}
+html[data-theme="light"] .music-search-row input{background:#fff;border-color:var(--line)}
+html[data-theme="light"] .music-search-item{background:#f7faff}
+html[data-theme="light"] .mp-cover{color:#fff;background:linear-gradient(135deg,#178fce,#5062dd)}
+html[data-theme="light"] .mp-btn.mp-play{color:#fff;background:linear-gradient(135deg,#178fce,#5062dd)}
+html[data-theme="light"] .mp-btn.mp-play:hover{color:#fff}
+html[data-theme="light"] .music-row.is-current{background:#eef7ff;border-color:#8fc5ea}
+
 html[data-theme="light"] .cfg-panel{background:#f8fbff;border-color:var(--line-soft)}
 html[data-theme="light"] .cfg-sub{background:#f1f7ff;border-color:var(--line-soft)}
 html[data-theme="light"] .cfg-toggle{background:#ffffff;border-color:#c5d5e8}

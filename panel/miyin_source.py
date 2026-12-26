@@ -856,3 +856,22 @@ def resolve_to_library(query):
     if last_err:
         logger.warning("miyin resolve failed q=%r: %s", q, _redact(str(last_err), cfg))
     return None
+
+
+def search_candidates(query):
+    """控制台收藏夹搜索：使用内置免费源搜索候选，并标注是否已缓存/已收藏。"""
+    cfg = load_config()
+    info = free_source.search_candidates(query, cfg)
+    results = info.get("results") or []
+    for c in results:
+        existing = music_store.find_matching(c.get("title", ""), c.get("artist", ""))
+        if existing:
+            c["library_id"] = existing.get("id")
+            c["favorite"] = bool(existing.get("favorite"))
+    return {"query": info.get("query") or _clean_query(query),
+            "provider": "free", "results": results}
+
+
+def favorite_candidate(candidate):
+    cfg = load_config()
+    return free_source.favorite_candidate(candidate, cfg)

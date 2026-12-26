@@ -30,6 +30,8 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 RANDOM_WORDS = {
     "random", "any", "随便", "任意", "随机", "来一首", "唱一首", "一首", "一首歌",
     "随便唱", "随便来一首", "任意一首", "你选一首", "你决定", "随机播放",
+    "随便唱一首", "随便来首", "随便放一首", "随便播放", "随机来一首",
+    "唱首歌", "来首歌", "来一首歌", "唱首", "放首歌",
 }
 
 
@@ -82,13 +84,21 @@ def _public(song):
     singer = song.get("miyin_singer") or song.get("free_singer")
     if singer:
         out["singer"] = singer
+    if song.get("favorite"):
+        out["favorite"] = True
     return out
+
+
+def _ordered_songs(songs):
+    # 收藏优先，其次按歌名/ID 稳定排序
+    return sorted(songs, key=lambda s: (0 if s.get("favorite") else 1,
+                                        str(s.get("title", "")), str(s.get("id", ""))))
 
 
 def list_songs():
     with LOCK:
         songs = _load_unlocked()
-        return [_public(s) for s in sorted(songs, key=lambda x: (str(x.get("title", "")), str(x.get("id", ""))))]
+        return [_public(s) for s in _ordered_songs(songs)]
 
 
 def _match_score(song, q):
@@ -118,20 +128,137 @@ def _match_score(song, q):
     return 0
 
 
+def _lcs_len(a, b):
+    if not a or not b:
+        return 0
+    prev = [0] * (len(b) + 1)
+    best = 0
+    for ca in a:
+        cur = [0] * (len(b) + 1)
+        for j, cb in enumerate(b, 1):
+            if ca == cb:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best:
+                    best = cur[j]
+        prev = cur
+    return best
+
+
+def _fuzzy_match_score(song, q):
+    """语音同音错字兜底：例如收藏《慢品人间烟火气》，说成“漫品人间烟火器”也能命中。"""
+    nq = _norm(q)
+    if len(nq) < 3:
+        return 0
+    candidates = [str(song.get("title", ""))] + list(song.get("aliases") or [])
+    best = 0
+    for text in candidates:
+        nt = _norm(text)
+        if not nt:
+            continue
+        matched = sum(1 for ch in nq if ch in nt)
+        ratio = matched / float(len(nq))
+        lcs = _lcs_len(nq, nt)
+        need = len(nq) - 2 if len(nq) >= 5 else len(nq) - 1
+        if matched < need and lcs < min(4, len(nq)):
+            continue
+        if ratio < 0.6 and lcs < min(4, len(nq)):
+            continue
+        score = int(40 + ratio * 30 + lcs * 3)
+        if score > best:
+            best = score
+    return best
+
+
+def find_matching(title, artist=""):
+    nt = _norm(title)
+    if not nt:
+        return None
+    na = _norm(artist)
+    with LOCK:
+        songs = _load_unlocked()
+    matches = [s for s in songs if _norm(s.get("title", "")) == nt]
+    if not matches:
+        return None
+    if na:
+        for s in matches:
+            if _norm(s.get("free_singer") or s.get("miyin_singer") or "") == na:
+                return _public(s)
+    return _public(matches[0])
+
+
+def set_favorite(song_id, favorite=True):
+    sid = str(song_id or "").strip()
+    if not ID_RE.match(sid):
+        return None
+    with LOCK:
+        songs = _load_unlocked()
+        target = None
+        for s in songs:
+            if s.get("id") == sid:
+                target = s
+                break
+        if target is None:
+            return None
+        if favorite:
+            target["favorite"] = True
+            target["favorited_at"] = int(time.time())
+        else:
+            target.pop("favorite", None)
+            target.pop("favorited_at", None)
+        _save_unlocked(songs)
+        return _public(target)
+
+
+def _clean_voice_query(q):
+    s = str(q or "").strip()
+    s = re.sub(r"[，。！？；、,.!?;]+.*$", "", s).strip()
+    s = re.sub(r"^[《「【\"'“”‘’\s]+|[》」】\"'“”‘’\s]+$", "", s).strip()
+    prev = None
+    while prev != s:
+        prev = s
+        s = re.sub(
+            r"^(?:请|麻烦|帮我|给我|我就想听|我就想|我想听|想听|我要听|我要|"
+            r"播放一下|播放歌曲|播放|放一首|放首|唱一首|唱首|来一首|来首|来一首歌|"
+            r"唱|放|搜索一下|搜索|搜一下|搜|查找一下|查找|找一下|找一首|找歌|找|"
+            r"查一下|查|听一下|听)+",
+            "", s).strip()
+        s = re.sub(
+            r"(?:这首歌|这首歌曲|歌曲|的歌|再给我搜一下|再搜一下|帮我搜一下|给我搜一下|"
+            r"再搜搜|再搜|搜一下|找一下|查一下|听一下|一下|吧|呀|啊|呢|嘛)$",
+            "", s).strip()
+    return s or str(q or "").strip()
+
+
 def resolve_song(query):
-    q = str(query or "").strip()
+    raw_q = str(query or "").strip()
+    q = _clean_voice_query(raw_q)
     with LOCK:
         songs = _load_unlocked()
     if not songs:
         return None
-    if not q or _norm(q) in RANDOM_WORDS:
-        # 用当前时间做简单轮换，避免每次随机都撞同一首
-        return _public(songs[int(time.time() * 1000) % len(songs)])
+    ordered = _ordered_songs(songs)
+    favorites = [s for s in ordered if s.get("favorite")]
+    if not raw_q or _norm(raw_q) in RANDOM_WORDS or _norm(q) in RANDOM_WORDS:
+        # 随机点歌也优先从收藏夹里选，避免每次撞同一首
+        pool = favorites or ordered
+        return _public(pool[int(time.time() * 1000) % len(pool)])
     if q.isdigit():
         idx = int(q) - 1
-        ordered = sorted(songs, key=lambda x: (str(x.get("title", "")), str(x.get("id", ""))))
         if 0 <= idx < len(ordered):
             return _public(ordered[idx])
+    # 1) 收藏夹优先（支持歌名/别名/同音错字）
+    best_fav = None
+    best_fav_score = 0
+    for s in favorites:
+        score = _match_score(s, q) or _match_score(s, raw_q)
+        if score <= 0:
+            score = _fuzzy_match_score(s, q)
+        if score > best_fav_score:
+            best_fav = s
+            best_fav_score = score
+    if best_fav is not None and best_fav_score > 0:
+        return _public(best_fav)
+    # 2) 普通本地歌曲匹配
     best = None
     best_score = 0
     for s in songs:
@@ -247,6 +374,11 @@ def add_song(filename, data, title="", aliases="", extra=None):
             }
             if isinstance(extra, dict):
                 entry.update(extra)
+            # 重新下载/更新同一首歌时保留原收藏标记，避免在线缓存刷新把收藏弄丢
+            if target and target.get("favorite") and not entry.get("favorite"):
+                entry["favorite"] = True
+                if target.get("favorited_at"):
+                    entry["favorited_at"] = target.get("favorited_at")
             if target:
                 songs = [s for s in songs if s.get("id") != song_id]
             songs.append(entry)
@@ -269,7 +401,8 @@ def prune_online(limit=20):
     drop_ids = []
     with LOCK:
         songs = _load_unlocked()
-        online = sorted([s for s in songs if s.get("source") == "miyin"],
+        online = sorted([s for s in songs
+                         if s.get("source") in ("miyin", "free") and not s.get("favorite")],
                         key=lambda s: int(s.get("created") or 0))
         if len(online) > limit:
             cut = set(s.get("id") for s in online[:len(online) - limit])
@@ -320,5 +453,6 @@ def get_song_file(song_id):
 
 
 def list_titles_text(limit=30):
+    # list_songs 已按收藏优先排序，设备端 song_list 也会优先展示收藏歌曲
     titles = [s["title"] for s in list_songs() if s.get("title")]
     return "\n".join(titles[:limit])
