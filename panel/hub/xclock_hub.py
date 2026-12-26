@@ -32,6 +32,7 @@ _PANEL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PANEL_DIR not in sys.path:
     sys.path.insert(0, _PANEL_DIR)
 import music_store
+import miyin_source
 
 import lanchat
 
@@ -1971,9 +1972,11 @@ class MCPHandler(BaseHTTPRequestHandler):
             q = (qs.get("q") or [""])[0]
             try:
                 song = music_store.resolve_song(q)
+                if not song and miyin_source.is_enabled():
+                    song = miyin_source.resolve_to_library(q)
             except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
-                return
+                print("[miyin] resolve error: %s" % str(e)[:160], flush=True)
+                song = None
             if not song:
                 self._json(404, {"ok": False, "error": "song not found"})
                 return

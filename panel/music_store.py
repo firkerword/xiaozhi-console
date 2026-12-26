@@ -68,7 +68,7 @@ def _save_unlocked(songs):
 
 
 def _public(song):
-    return {
+    out = {
         "id": song.get("id", ""),
         "title": song.get("title", ""),
         "aliases": song.get("aliases") or [],
@@ -77,6 +77,11 @@ def _public(song):
         "created": int(song.get("created") or 0),
         "path": "/music/file/%s.mp3" % song.get("id", ""),
     }
+    if song.get("source"):
+        out["source"] = song.get("source")
+    if song.get("miyin_singer"):
+        out["singer"] = song.get("miyin_singer")
+    return out
 
 
 def list_songs():
@@ -158,7 +163,7 @@ def _sanitize_title(title):
     return t
 
 
-def add_song(filename, data, title="", aliases=""):
+def add_song(filename, data, title="", aliases="", extra=None):
     if not data:
         raise ValueError("上传文件为空")
     if len(data) > MAX_UPLOAD_BYTES:
@@ -239,6 +244,8 @@ def add_song(filename, data, title="", aliases=""):
                 "converted": converted,
                 "source_name": base[:120],
             }
+            if isinstance(extra, dict):
+                entry.update(extra)
             if target:
                 songs = [s for s in songs if s.get("id") != song_id]
             songs.append(entry)
@@ -251,6 +258,31 @@ def add_song(filename, data, title="", aliases=""):
                         os.remove(p)
                 except OSError:
                     pass
+
+
+def prune_online(limit=20):
+    try:
+        limit = max(1, min(100, int(limit)))
+    except Exception:
+        limit = 20
+    drop_ids = []
+    with LOCK:
+        songs = _load_unlocked()
+        online = sorted([s for s in songs if s.get("source") == "miyin"],
+                        key=lambda s: int(s.get("created") or 0))
+        if len(online) > limit:
+            cut = set(s.get("id") for s in online[:len(online) - limit])
+            drop_ids = [s.get("id") for s in online if s.get("id") in cut]
+            kept = [s for s in songs if s.get("id") not in cut]
+            _save_unlocked(kept)
+    for sid in drop_ids:
+        if not sid or not ID_RE.match(str(sid)):
+            continue
+        try:
+            os.remove(os.path.join(ROOT, "%s.mp3" % sid))
+        except OSError:
+            pass
+    return len(drop_ids)
 
 
 def delete_song(song_id):

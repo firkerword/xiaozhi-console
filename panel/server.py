@@ -37,6 +37,7 @@ logger = logging.getLogger("panel.server")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import music_store
+import miyin_source
 from device_api import XwebdAPI
 from config import DEFAULT_DEVICE_HOST, DEFAULT_PANEL_PORT, DEFAULT_XWEBD_PORT
 from adb_manager import (is_adb_available, get_adb_status, detect_devices, is_xwebd_installed,
@@ -382,6 +383,38 @@ def _api_music_delete(handler, xwebd, body, query):
     if not ok:
         return {"ok": False, "error": "歌曲不存在"}, 404
     return {"ok": True}
+
+
+@_api_route("GET", "/api/music/miyin")
+def _api_music_miyin_get(handler, xwebd, body, query):
+    try:
+        return {"ok": True, "config": miyin_source.public_config()}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 500
+
+
+@_api_route("POST", "/api/music/miyin")
+def _api_music_miyin_save(handler, xwebd, body, query):
+    try:
+        cfg = miyin_source.save_config(body if isinstance(body, dict) else {})
+        return {"ok": True, "config": cfg}
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}, 400
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 500
+
+
+@_api_route("POST", "/api/music/miyin/test")
+def _api_music_miyin_test(handler, xwebd, body, query):
+    try:
+        info = miyin_source.test_connection(body if isinstance(body, dict) else {})
+        return {"ok": True, "info": info}
+    except miyin_source.MiYinError as e:
+        return {"ok": False, "error": str(e), "code": e.code}, (400 if e.status in (400, 401, 403, 404) else 502)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}, 400
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 502
 
 
 @_api_route("POST", "/api/adb-forward")

@@ -83,6 +83,7 @@
       loadClockBrightness();
     }else if(name === 'music'){
       musicRefresh(false);
+      miyinLoad();
     }
     window.scrollTo({top:0, behavior:'auto'});
   }
@@ -1017,7 +1018,7 @@
     refreshPluginTabs();
     if(activeTab === 'wechat') wxRefresh(true);
     if(activeTab === 'clock') loadClockBrightness();
-    if(activeTab === 'music') musicRefresh(false);
+    if(activeTab === 'music'){ musicRefresh(false); miyinLoad(); }
     if(activeTab === 'overview' && window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
     if(DEVICE_TABS.indexOf(activeTab) >= 0 && window.XZDevice && window.XZDevice.refreshActive) window.XZDevice.refreshActive();
     toast('已刷新');
@@ -1157,6 +1158,98 @@
   }
   if($('btnMusicUpload')) $('btnMusicUpload').addEventListener('click', musicUpload);
   if($('btnMusicRefresh')) $('btnMusicRefresh').addEventListener('click', function(){ musicRefresh(true); });
+
+  /* ---------- 在线歌源：觅音 ---------- */
+  var miyinCfg = null;
+  function miyinSetStatus(msg){ var el = $('miyinStatus'); if(el) el.textContent = msg || ''; }
+  function miyinSyncEnabledTxt(){
+    var on = $('miyinEnabled') && $('miyinEnabled').checked;
+    if($('miyinEnabledTxt')) $('miyinEnabledTxt').textContent = on ? '开启' : '关闭';
+  }
+  function miyinApplyConfig(cfg){
+    miyinCfg = cfg || {};
+    if($('miyinEnabled')) $('miyinEnabled').checked = !!miyinCfg.enabled;
+    if($('miyinBase')) $('miyinBase').value = miyinCfg.base_url || '';
+    if($('miyinPlatform')) $('miyinPlatform').value = miyinCfg.platform || 'auto';
+    if($('miyinQuality')) $('miyinQuality').value = miyinCfg.quality || '128k';
+    if($('miyinFallback')) $('miyinFallback').checked = !!miyinCfg.fallback;
+    if($('miyinKey')){
+      $('miyinKey').value = '';
+      $('miyinKey').placeholder = miyinCfg.has_key ? ('已保存 ' + (miyinCfg.api_key_masked || '密钥') + '，留空保持不变') : '尚未设置（myk_...）';
+    }
+    if($('miyinMeta')) $('miyinMeta').textContent = miyinCfg.has_key ? ('已保存设备密钥：' + (miyinCfg.api_key_masked || '已设置') + '（不会明文返回）') : '尚未保存设备密钥';
+    miyinSyncEnabledTxt();
+  }
+  async function miyinLoad(){
+    try{
+      var r = await api('panel/api/music/miyin');
+      var d = r.data || {};
+      if(!r.ok || d.ok === false || !d.config){
+        miyinSetStatus('读取觅音设置失败：' + (d.error || ('HTTP ' + r.status)));
+        return;
+      }
+      miyinApplyConfig(d.config);
+    }catch(e){ miyinSetStatus('读取觅音设置失败：' + (e && e.message || e)); }
+  }
+  function miyinCollectBody(includeSecrets){
+    var body = {
+      enabled: !!($('miyinEnabled') && $('miyinEnabled').checked),
+      base_url: ($('miyinBase') && $('miyinBase').value || '').trim(),
+      platform: ($('miyinPlatform') && $('miyinPlatform').value) || 'auto',
+      quality: ($('miyinQuality') && $('miyinQuality').value) || '128k',
+      fallback: !!($('miyinFallback') && $('miyinFallback').checked)
+    };
+    if(includeSecrets){
+      var k = ($('miyinKey') && $('miyinKey').value || '').trim();
+      if(k) body.api_key = k;
+    }
+    return body;
+  }
+  async function miyinSave(){
+    var btn = $('miyinSave'); if(btn) btn.disabled = true;
+    miyinSetStatus('保存中…');
+    try{
+      var r = await api('panel/api/music/miyin', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(miyinCollectBody(true))});
+      var d = r.data || {};
+      if(!r.ok || d.ok === false || !d.config) throw new Error(d.error || ('HTTP ' + r.status));
+      miyinApplyConfig(d.config);
+      miyinSetStatus('已保存');
+      toast('觅音在线歌源设置已保存');
+    }catch(e){ miyinSetStatus('保存失败：' + (e && e.message || e)); toast('保存失败：' + (e && e.message || e)); }
+    finally{ if(btn) btn.disabled = false; }
+  }
+  async function miyinTest(){
+    var btn = $('miyinTest'); if(btn) btn.disabled = true;
+    miyinSetStatus('正在连接测试…');
+    try{
+      var r = await api('panel/api/music/miyin/test', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(miyinCollectBody(true))});
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      var info = d.info || {};
+      var perms = Array.isArray(info.permissions) ? info.permissions.join(', ') : '';
+      var plats = Array.isArray(info.platforms) ? info.platforms.join(', ') : '';
+      var msg = '连接成功' + (info.username ? (' · ' + info.username) : '') + (perms ? (' · 权限 ' + perms) : '') + (plats ? (' · 平台 ' + plats) : '');
+      miyinSetStatus(msg);
+      toast('觅音连接成功');
+    }catch(e){ miyinSetStatus('连接失败：' + (e && e.message || e)); toast('觅音连接失败：' + (e && e.message || e)); }
+    finally{ if(btn) btn.disabled = false; }
+  }
+  if($('miyinEnabled')) $('miyinEnabled').addEventListener('change', miyinSyncEnabledTxt);
+  if($('miyinSave')) $('miyinSave').addEventListener('click', miyinSave);
+  if($('miyinTest')) $('miyinTest').addEventListener('click', miyinTest);
+  if($('miyinHelpBtn')) $('miyinHelpBtn').addEventListener('click', function(){
+    var box = $('miyinHelpBox'); if(!box) return;
+    var shown = box.classList.toggle('show');
+    this.setAttribute('aria-expanded', shown ? 'true' : 'false');
+  });
+  if($('miyinFoldBtn')) $('miyinFoldBtn').addEventListener('click', function(){
+    var body = $('miyinBody'); if(!body) return;
+    var hidden = body.style.display === 'none' || !body.style.display;
+    body.style.display = hidden ? '' : 'none';
+    this.textContent = hidden ? '收起设置' : '展开设置';
+    this.setAttribute('aria-expanded', hidden ? 'true' : 'false');
+  });
+  miyinLoad();
 
   /* ---------- 时钟设置折叠分组与 ? 说明 ---------- */
   function initHaosFolds(){

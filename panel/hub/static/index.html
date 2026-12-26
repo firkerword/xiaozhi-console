@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 
@@ -92,6 +92,57 @@
       </div>
       <div id="musicStatus" class="hint"></div>
       <div id="musicList" class="music-list"><div class="hint">正在加载歌曲列表…</div></div>
+    </div>
+    <div class="card" id="miyinCard">
+      <div class="card-head">
+        <h3>在线歌源 · 觅音</h3>
+        <span class="hint">本地歌库未命中时自动在线搜索、解析并缓存转码</span>
+        <div class="cfg-fold-tools">
+          <button type="button" class="btn sm ghost" id="miyinHelpBtn" title="查看说明" aria-expanded="false">?</button>
+          <button type="button" class="btn sm ghost" id="miyinFoldBtn" aria-expanded="false">展开设置</button>
+        </div>
+      </div>
+      <p class="muted">觅音服务端已内置 pdone 洛雪音源与五平台搜索；开启后，用户说“唱XX / 来首歌”时先查本地歌曲库，未命中再调觅音设备 API 取直链，由 HA 服务端下载并转成 16kHz 单声道 32kbps MP3 缓存，设备端仍只下载当前这一首，不需要直接访问音源域名。</p>
+      <div id="miyinHelpBox" class="cfg-help">1）在飞牛觅音页面「设置 → 设备 API / MCP」复制以 myk_ 开头的令牌（只保存在加载项 /data/xiaozhi_miyin.json，接口返回统一打码）。<br>2）地址填飞牛上觅音入口，例如 http://192.168.1.88:5666/app/miyin；直接粘贴 MCP 端点（.../api/mcp）也可以，会自动去掉 /api/mcp。<br>3）建议权限：搜索 + 播放直链；音质选 128k、允许降级，适合设备小闪存与低带宽；单曲会转成 32kbps MP3，设备单曲下载上限 1.6MB。<br>4）首次在线点歌需要搜索+解析+下载+转码，耗时通常数秒；成功后进入缓存，再点同一首直接命中本地库。</div>
+      <div id="miyinBody" style="display:none">
+        <div class="cfg-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <label class="cfg-field">启用在点歌
+            <span class="cfg-switch-line"><span id="miyinEnabledTxt">关闭</span><input id="miyinEnabled" class="dev-switch" type="checkbox"></span>
+          </label>
+          <label class="cfg-field">默认平台
+            <select id="miyinPlatform" class="dev-select">
+              <option value="auto">自动（按平台依次尝试）</option>
+              <option value="wy">网易云 wy</option>
+              <option value="tx">QQ 音乐 tx</option>
+              <option value="kw">酷我 kw</option>
+              <option value="kg">酷狗 kg</option>
+              <option value="mg">咪咕 mg</option>
+            </select>
+          </label>
+          <label class="cfg-field" style="grid-column:1/-1">觅音地址
+            <input id="miyinBase" type="text" placeholder="http://192.168.1.88:5666/app/miyin" autocomplete="off">
+          </label>
+          <label class="cfg-field" style="grid-column:1/-1">设备 API 令牌
+            <input id="miyinKey" type="password" placeholder="留空保持不变（myk_...）" autocomplete="new-password">
+          </label>
+          <label class="cfg-field">音质
+            <select id="miyinQuality" class="dev-select">
+              <option value="128k">标准 128k（推荐）</option>
+              <option value="320k">高品质 320k</option>
+              <option value="flac">无损 flac（需服务端转码）</option>
+            </select>
+          </label>
+          <label class="cfg-field">允许向下尝试音质
+            <span class="cfg-switch-line"><span>音源不可用时自动降级</span><input id="miyinFallback" class="dev-switch" type="checkbox" checked></span>
+          </label>
+        </div>
+        <div class="inline-actions" style="margin-top:8px">
+          <button class="btn primary sm" id="miyinSave" type="button">保存觅音设置</button>
+          <button class="btn sm" id="miyinTest" type="button">测试连接</button>
+          <span class="hint" id="miyinStatus"></span>
+        </div>
+        <div class="hint" id="miyinMeta" style="margin-top:6px"></div>
+      </div>
     </div>
     <div class="card">
       <div class="card-head"><h3>没有 HAOS 也能唱歌</h3><span class="hint">本地兼容模式</span></div>
@@ -494,7 +545,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=51"></script>
-<script src="app.js?v=25"></script>
+<script src="device.js?v=52"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
