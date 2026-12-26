@@ -1064,7 +1064,7 @@
   /* ---------- 歌曲库（HA 存歌，设备按需拉取） ---------- */
   var musicSongs = [];
   var musicUploading = false;
-  var musicPlayer = { id: null, seeking: false };
+  var musicPlayer = { id: '', title: '', pos: 0, duration: 0, playing: false, paused: false, online: false, volume: 80, lastVolume: 80, seeking: false, volumeDragging: false, busy: false, polling: false, timer: null, error: '' };
   var musicSearchResults = [];
   var musicSearching = false;
   var musicFavBusy = '';
@@ -1096,8 +1096,8 @@
     return -1;
   }
   function musicPlayerSyncRows(){
-    var a = $('musicAudio');
-    var playing = !!(musicPlayer.id && a && !a.paused && !a.ended);
+    var playing = !!(musicPlayer.id && musicPlayer.playing && !musicPlayer.paused);
+    var paused = !!(musicPlayer.id && musicPlayer.paused);
     document.querySelectorAll('[data-music-play]').forEach(function(btn){
       var rid = btn.getAttribute('data-music-play');
       var cur = rid === musicPlayer.id;
@@ -1106,184 +1106,217 @@
         row.classList.toggle('is-current', cur);
         row.classList.toggle('is-playing', cur && playing);
       }
-      btn.textContent = cur ? (playing ? '暂停' : '继续播放') : '播放';
+      btn.textContent = cur ? (playing ? '暂停' : (paused ? '继续播放' : '播放')) : '播放';
     });
   }
   function musicPlayerUpdateTime(){
-    var a = $('musicAudio');
-    if(!a) return;
-    var cur = Number(a.currentTime || 0);
-    var dur = (isFinite(a.duration) && a.duration > 0) ? Number(a.duration) : 0;
+    var cur = Math.max(0, Number(musicPlayer.pos || 0));
+    var dur = Math.max(0, Number(musicPlayer.duration || 0));
     if($('mpSeek') && !musicPlayer.seeking){
-      $('mpSeek').value = dur > 0 ? Math.round(cur / dur * 1000) : 0;
+      $('mpSeek').value = dur > 0 ? Math.round(Math.min(cur, dur) / dur * 1000) : 0;
     }
     if($('mpCur')) $('mpCur').textContent = musicClock(cur);
-    if($('mpDur')){
-      if(dur > 0) $('mpDur').textContent = musicClock(dur);
-      else {
-        var s = musicSongById(musicPlayer.id);
-        $('mpDur').textContent = s && s.duration ? musicFmtDur(s.duration) : '0:00';
-      }
-    }
+    if($('mpDur')) $('mpDur').textContent = dur > 0 ? musicClock(dur) : '0:00';
   }
   function musicPlayerRender(){
-    var a = $('musicAudio');
-    var song = musicSongById(musicPlayer.id);
-    var playing = !!(song && a && !a.paused && !a.ended);
-    if(!song && musicPlayer.id){ musicPlayer.id = null; }
-    if($('mpTitle')) $('mpTitle').textContent = song ? song.title : '未选择歌曲';
+    var song = musicPlayer.id ? musicSongById(musicPlayer.id) : null;
+    var hasCurrent = !!(musicPlayer.id || musicPlayer.title);
+    var playing = !!(musicPlayer.playing && !musicPlayer.paused);
+    if($('mpTitle')){
+      $('mpTitle').textContent = musicPlayer.online
+        ? (song ? song.title : (musicPlayer.title || '未选择歌曲'))
+        : '设备未连接';
+    }
     if($('mpSub')){
-      if(song){
-        var idx = musicSongIndex(song.id);
-        var tag = (song.source === 'free' || song.source === 'miyin') ? '在线缓存' : '本地上传';
-        var extra = song.singer ? (' · ' + song.singer) : '';
-        $('mpSub').textContent = (idx + 1) + ' / ' + musicSongs.length + ' · ' + tag + extra + ' · ' + musicFmtSize(song.size) + ' · ' + musicFmtDur(song.duration);
+      if(!musicPlayer.online){
+        $('mpSub').textContent = musicPlayer.error || '请检查设备是否在线、是否休眠';
+      }else if(!hasCurrent){
+        $('mpSub').textContent = musicSongs.length ? '在下方歌曲列表点击「播放」，由智伴设备播放' : '歌曲库为空，请先上传歌曲';
       }else{
-        $('mpSub').textContent = musicSongs.length ? '在下方歌曲列表点击「播放」开始' : '歌曲库为空，请先上传歌曲';
+        var parts = [];
+        if(song){
+          var idx = musicSongIndex(song.id);
+          parts.push((idx + 1) + ' / ' + musicSongs.length);
+          parts.push((song.source === 'free' || song.source === 'miyin') ? '在线缓存' : '本地上传');
+          if(song.singer) parts.push(song.singer);
+          parts.push(musicFmtSize(song.size));
+        }
+        parts.push(playing ? '智伴播放中' : (musicPlayer.paused ? '已暂停' : '已停止'));
+        $('mpSub').textContent = parts.join(' · ');
       }
     }
     if($('mpToggle')){
-      $('mpToggle').disabled = !song;
+      $('mpToggle').disabled = !musicPlayer.online || musicPlayer.busy || (!musicPlayer.id && !musicSongs.length);
       $('mpToggle').classList.toggle('is-playing', playing);
       $('mpToggle').title = playing ? '暂停' : '播放';
     }
-    if($('mpPrev')) $('mpPrev').disabled = !musicSongs.length;
-    if($('mpNext')) $('mpNext').disabled = !musicSongs.length;
-    if($('mpMute')) $('mpMute').classList.toggle('is-muted', !!(a && (a.muted || a.volume === 0)));
-    if(a){
-      var vol = Math.round((a.muted ? 0 : a.volume) * 100);
-      if($('mpVolume')) $('mpVolume').value = vol;
-      if($('mpVolTxt')) $('mpVolTxt').textContent = vol + '%';
-    }
+    if($('mpPrev')) $('mpPrev').disabled = !musicPlayer.online || musicPlayer.busy || !musicSongs.length;
+    if($('mpNext')) $('mpNext').disabled = !musicPlayer.online || musicPlayer.busy || !musicSongs.length;
+    if($('mpStop')) $('mpStop').disabled = !musicPlayer.online || musicPlayer.busy || !hasCurrent;
+    var vol = Math.max(0, Math.min(100, Math.round(Number(musicPlayer.volume || 0))));
+    if($('mpMute')) $('mpMute').classList.toggle('is-muted', vol <= 0);
+    if($('mpVolume') && !musicPlayer.volumeDragging) $('mpVolume').value = vol;
+    if($('mpVolTxt')) $('mpVolTxt').textContent = vol + '%';
     musicPlayerUpdateTime();
     musicPlayerSyncRows();
   }
-  function musicPlayerPlay(id, autoplay){
-    var a = $('musicAudio');
-    var song = musicSongById(id);
-    if(!a || !song) return;
-    if(musicPlayer.id === id){
-      if(autoplay !== false && a.paused){
-        var pr = a.play();
-        if(pr && pr.catch) pr.catch(function(e){ toast('播放失败：' + (e && e.message || e)); musicPlayerRender(); });
+  async function musicPlayerPoll(){
+    if(musicPlayer.polling) return;
+    musicPlayer.polling = true;
+    try{
+      var r = await api('panel/api/music/device/status');
+      var d = r.data || {};
+      if(!r.ok || d.ok === false){
+        throw new Error(d.error || ('HTTP ' + r.status));
       }
+      if(d.online === false){
+        musicPlayer.online = false;
+        musicPlayer.error = d.error || '设备未连接';
+        musicPlayer.playing = false;
+        musicPlayer.paused = false;
+        musicPlayer.id = '';
+        musicPlayer.title = '';
+      }else{
+        musicPlayer.online = true;
+        musicPlayer.error = '';
+        if(typeof d.volume === 'number' && !musicPlayer.volumeDragging){
+          musicPlayer.volume = d.volume;
+          if(d.volume > 0) musicPlayer.lastVolume = d.volume;
+        }
+        var isSong = !!d.song || !!d.library_id;
+        if(isSong || d.playing){
+          musicPlayer.id = d.id || '';
+          musicPlayer.title = d.title || '';
+          musicPlayer.playing = !!d.playing;
+          musicPlayer.paused = !!d.paused;
+          musicPlayer.pos = Math.max(0, Number(d.pos || 0));
+          musicPlayer.duration = Math.max(0, Number(d.duration || 0));
+        }else{
+          musicPlayer.id = '';
+          musicPlayer.title = d.title || '';
+          musicPlayer.playing = !!d.playing;
+          musicPlayer.paused = !!d.paused;
+          musicPlayer.pos = Math.max(0, Number(d.pos || 0));
+          musicPlayer.duration = Math.max(0, Number(d.duration || 0));
+        }
+      }
+    }catch(e){
+      musicPlayer.online = false;
+      musicPlayer.error = (e && e.message) || '设备未连接';
+      musicPlayer.playing = false;
+      musicPlayer.paused = false;
+    }finally{
+      musicPlayer.polling = false;
+      musicPlayerRender();
+    }
+  }
+  async function musicDeviceCommand(action, extra){
+    if(musicPlayer.busy) return;
+    if(!musicPlayer.online){
+      toast('智伴设备未连接，无法控制播放');
       musicPlayerRender();
       return;
     }
-    musicPlayer.id = id;
-    musicPlayer.seeking = false;
-    a.src = BASE + 'panel/api/music/file/' + encodeURIComponent(song.id);
-    if($('mpSeek')) $('mpSeek').value = 0;
-    a.load();
+    musicPlayer.busy = true;
     musicPlayerRender();
-    if(autoplay !== false){
-      var p = a.play();
-      if(p && p.catch) p.catch(function(e){ toast('播放失败：' + (e && e.message || e)); musicPlayerRender(); });
+    try{
+      var payload = {action: action};
+      if(extra){ for(var k in extra){ if(Object.prototype.hasOwnProperty.call(extra, k)) payload[k] = extra[k]; } }
+      var r = await api('panel/api/music/device/command', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      if(action === 'volume'){
+        if(typeof d.volume === 'number'){ musicPlayer.volume = d.volume; if(d.volume > 0) musicPlayer.lastVolume = d.volume; }
+      }else if(action === 'seek'){
+        musicPlayer.pos = Math.max(0, Number(d.pos || (payload.pos || 0)));
+      }else{
+        if(d.song){
+          musicPlayer.id = d.song.id || musicPlayer.id;
+          musicPlayer.title = d.song.title || musicPlayer.title;
+          if(d.song.duration) musicPlayer.duration = Number(d.song.duration);
+        }
+        if(action === 'stop'){ musicPlayer.playing = false; musicPlayer.paused = false; musicPlayer.pos = 0; }
+        setTimeout(musicPlayerPoll, 350);
+        setTimeout(musicPlayerPoll, 1100);
+      }
+    }catch(e){
+      toast('智伴播放控制失败：' + ((e && e.message) || e));
+    }finally{
+      musicPlayer.busy = false;
+      musicPlayerRender();
     }
   }
   function musicPlayerToggle(){
-    var a = $('musicAudio');
-    if(!a) return;
+    if(!musicPlayer.online || musicPlayer.busy) return;
     if(!musicPlayer.id){
-      if(musicSongs.length) musicPlayerPlay(musicSongs[0].id, true);
+      if(musicSongs.length) musicDeviceCommand('play', {id: musicSongs[0].id});
       return;
     }
-    if(a.paused){
-      var p = a.play();
-      if(p && p.catch) p.catch(function(e){ toast('播放失败：' + (e && e.message || e)); musicPlayerRender(); });
+    if(musicPlayer.playing || musicPlayer.paused){
+      musicDeviceCommand('toggle');
     }else{
-      a.pause();
+      if(musicSongById(musicPlayer.id)) musicDeviceCommand('play', {id: musicPlayer.id});
+      else musicDeviceCommand('toggle');
     }
   }
   function musicPlayerStep(delta){
-    if(!musicSongs.length) return;
-    var idx = musicSongIndex(musicPlayer.id);
-    if(idx < 0) idx = delta > 0 ? -1 : 0;
-    var next = (idx + delta + musicSongs.length) % musicSongs.length;
-    musicPlayerPlay(musicSongs[next].id, true);
+    if(!musicPlayer.online || musicPlayer.busy || !musicSongs.length) return;
+    musicDeviceCommand(delta > 0 ? 'next' : 'prev');
   }
   function musicPlayerRowClick(id){
-    var a = $('musicAudio');
-    if(musicPlayer.id === id && a){
-      if(a.paused) musicPlayerPlay(id, true);
-      else a.pause();
+    if(!musicPlayer.online){ toast('智伴设备未连接，无法控制播放'); return; }
+    if(musicPlayer.id === id && (musicPlayer.playing || musicPlayer.paused)){
+      musicPlayerToggle();
       return;
     }
-    musicPlayerPlay(id, true);
-  }
-  function musicPlayerSaveVolume(){
-    var a = $('musicAudio');
-    if(!a) return;
-    try{ localStorage.setItem('xconsole_music_volume', String(Math.round(a.volume * 100))); }catch(e){}
+    musicDeviceCommand('play', {id: id});
   }
   function musicPlayerInit(){
-    var a = $('musicAudio');
-    if(!a || a.getAttribute('data-bound') === '1') return;
-    a.setAttribute('data-bound', '1');
-    var saved = 80;
-    try{
-      var raw = localStorage.getItem('xconsole_music_volume');
-      if(raw !== null && raw !== '' && isFinite(Number(raw))) saved = Number(raw);
-    }catch(e){}
-    saved = Math.max(0, Math.min(100, Math.round(Number(saved) || 0)));
-    a.volume = saved / 100;
-    a.muted = false;
-
-    a.addEventListener('play', musicPlayerRender);
-    a.addEventListener('pause', musicPlayerRender);
-    a.addEventListener('timeupdate', function(){ if(!musicPlayer.seeking) musicPlayerUpdateTime(); });
-    a.addEventListener('loadedmetadata', musicPlayerRender);
-    a.addEventListener('durationchange', musicPlayerRender);
-    a.addEventListener('volumechange', function(){ musicPlayerSaveVolume(); musicPlayerRender(); });
-    a.addEventListener('ended', function(){
-      if(!musicSongs.length){ musicPlayerRender(); return; }
-      var idx = musicSongIndex(musicPlayer.id);
-      var next = musicSongs[(idx + 1 + musicSongs.length) % musicSongs.length];
-      musicPlayerPlay(next.id, true);
-    });
-    a.addEventListener('error', function(){
-      if(!musicPlayer.id) return;
-      toast('播放失败：歌曲文件加载失败，可能已被删除');
-      musicPlayerRender();
-    });
-
-    if($('mpToggle')) $('mpToggle').addEventListener('click', musicPlayerToggle);
-    if($('mpPrev')) $('mpPrev').addEventListener('click', function(){ musicPlayerStep(-1); });
-    if($('mpNext')) $('mpNext').addEventListener('click', function(){ musicPlayerStep(1); });
-    if($('mpMute')) $('mpMute').addEventListener('click', function(){
-      a.muted = !a.muted;
-      if(!a.muted && a.volume === 0) a.volume = 0.5;
-      musicPlayerRender();
-    });
-    if($('mpVolume')) $('mpVolume').addEventListener('input', function(){
-      var v = Math.max(0, Math.min(100, Number(this.value) || 0));
-      a.muted = false;
-      a.volume = v / 100;
-    });
-    if($('mpSeek')){
-      $('mpSeek').addEventListener('input', function(){
-        musicPlayer.seeking = true;
-        var dur = (isFinite(a.duration) && a.duration > 0) ? Number(a.duration) : 0;
-        if($('mpCur')) $('mpCur').textContent = musicClock(dur * (Number(this.value) || 0) / 1000);
+    if($('musicPlayerCard') && !musicPlayer.timer){
+      if($('mpToggle')) $('mpToggle').addEventListener('click', musicPlayerToggle);
+      if($('mpPrev')) $('mpPrev').addEventListener('click', function(){ musicPlayerStep(-1); });
+      if($('mpNext')) $('mpNext').addEventListener('click', function(){ musicPlayerStep(1); });
+      if($('mpStop')) $('mpStop').addEventListener('click', function(){ musicDeviceCommand('stop'); });
+      if($('mpMute')) $('mpMute').addEventListener('click', function(){
+        var target = musicPlayer.volume > 0 ? 0 : (musicPlayer.lastVolume || 50);
+        musicDeviceCommand('volume', {volume: target});
       });
-      $('mpSeek').addEventListener('change', function(){
-        var dur = (isFinite(a.duration) && a.duration > 0) ? Number(a.duration) : 0;
-        if(dur > 0){
-          try{ a.currentTime = dur * (Number(this.value) || 0) / 1000; }catch(e){}
-        }
-        musicPlayer.seeking = false;
-        musicPlayerUpdateTime();
-      });
+      if($('mpVolume')){
+        $('mpVolume').addEventListener('input', function(){
+          musicPlayer.volumeDragging = true;
+          var v = Math.max(0, Math.min(100, Number(this.value) || 0));
+          musicPlayer.volume = v;
+          if($('mpVolTxt')) $('mpVolTxt').textContent = v + '%';
+          if($('mpMute')) $('mpMute').classList.toggle('is-muted', v <= 0);
+        });
+        $('mpVolume').addEventListener('change', function(){
+          var v = Math.max(0, Math.min(100, Number(this.value) || 0));
+          musicPlayer.volumeDragging = false;
+          musicDeviceCommand('volume', {volume: v});
+        });
+      }
+      if($('mpSeek')){
+        $('mpSeek').addEventListener('input', function(){
+          musicPlayer.seeking = true;
+          var dur = Math.max(0, Number(musicPlayer.duration || 0));
+          if($('mpCur')) $('mpCur').textContent = musicClock(dur * (Number(this.value) || 0) / 1000);
+        });
+        $('mpSeek').addEventListener('change', function(){
+          var dur = Math.max(0, Number(musicPlayer.duration || 0));
+          var pos = Math.round(dur * (Number(this.value) || 0) / 1000);
+          musicPlayer.seeking = false;
+          if(dur > 0) musicDeviceCommand('seek', {pos: pos});
+          else musicPlayerUpdateTime();
+        });
+      }
+      musicPlayer.timer = setInterval(function(){
+        if(activeTab === 'music' && !document.hidden) musicPlayerPoll();
+      }, 1500);
+      musicPlayerPoll();
     }
     musicPlayerRender();
   }
   function musicPlayerAfterList(){
-    var a = $('musicAudio');
-    if(musicPlayer.id && !musicSongById(musicPlayer.id)){
-      musicPlayer.id = null;
-      if(a){ a.pause(); a.removeAttribute('src'); a.load(); }
-      if($('mpSeek')) $('mpSeek').value = 0;
-    }
     renderMusicList();
     renderMusicFavorites();
     renderMusicSearchResults();
@@ -1489,18 +1522,75 @@
       return '<div class="music-import-fail">✗ ' + esc(x.query) + '：' + esc(x.error || '失败') + '</div>';
     }).join('');
   }
+  function musicImportExtractUrls(text){
+    var re = /https?:\/\/[^\s"'<>，,；;]+/gi;
+    var found = [], seen = {};
+    var m;
+    while((m = re.exec(String(text || ''))) !== null){
+      var u = m[0].replace(/[)\]}.,;，。；、]+$/g, '');
+      if(!/music\.163\.com\/.*playlist|163cn\.tv\/|kuwo\.cn\/.*playlist|kuwo\.cn\/.*[?&](pid|id)=/i.test(u)) continue;
+      if(!seen[u]){ seen[u] = 1; found.push(u); }
+    }
+    return found;
+  }
   async function musicImportStart(){
     if(musicImporting) return;
-    var lines = musicImportParse(($('musicImportText') && $('musicImportText').value) || '');
-    if(!lines.length){ toast('请粘贴歌单或选择 .txt / .m3u / .m3u8 文件'); return; }
+    var btn = $('musicImportBtn'), stopBtn = $('musicImportStop'), status = $('musicImportStatus');
+    var box = $('musicImportResult');
+    var raw = ($('musicImportText') && $('musicImportText').value) || '';
+    var urls = musicImportExtractUrls(raw);
+    if(urls.length){
+      musicImporting = true;
+      if(btn) btn.disabled = true;
+      if(status) status.textContent = '正在解析歌单链接…';
+      if(box) box.innerHTML = '';
+      var outLines = [], urlResults = [];
+      var rawLines = raw.replace(/\r/g, '').split('\n');
+      try{
+        for(var li = 0; li < rawLines.length; li++){
+          var rawLine = rawLines[li];
+          var lineUrls = musicImportExtractUrls(rawLine);
+          if(!lineUrls.length){
+            if(rawLine.trim()) outLines.push(rawLine.trim());
+            continue;
+          }
+          for(var ui = 0; ui < lineUrls.length; ui++){
+            var u = lineUrls[ui];
+            if(status) status.textContent = '正在解析歌单链接：' + (ui + 1) + '/' + lineUrls.length;
+            try{
+              var fr = await api('panel/api/music/playlist/fetch', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url: u})});
+              var fd = fr.data || {};
+              if(!fr.ok || fd.ok === false) throw new Error(fd.error || ('HTTP ' + fr.status));
+              var trs = fd.tracks || [];
+              trs.forEach(function(t){ var q = t.query || t.title || ''; if(q) outLines.push(q); });
+              urlResults.push({ok:true, query:(fd.name || '歌单') + '（' + trs.length + ' 首）', title:(fd.platform === 'netease' ? '网易云' : '酷我') + '歌单'});
+            }catch(e){
+              urlResults.push({ok:false, query:u, error:(e && e.message || String(e))});
+            }
+          }
+        }
+        var merged = musicImportParse(outLines.join('\n'));
+        if($('musicImportText')) $('musicImportText').value = merged.join('\n');
+        musicImportRenderResults(urlResults);
+        if(status) status.textContent = merged.length ? ('链接解析完成，共 ' + merged.length + ' 首，开始逐首导入…') : '没有解析到可导入的歌曲';
+      }finally{
+        musicImporting = false;
+        if(btn) btn.disabled = false;
+      }
+      if(!musicImportParse(($('musicImportText') && $('musicImportText').value) || '').length){
+        toast('没有解析到可导入的歌曲');
+        return;
+      }
+      raw = ($('musicImportText') && $('musicImportText').value) || '';
+    }
+    var lines = musicImportParse(raw);
+    if(!lines.length){ toast('请粘贴歌单链接/歌单文本，或选择 .txt / .m3u / .m3u8 文件'); return; }
     if($('musicImportText')) $('musicImportText').value = lines.join('\n');
     musicImporting = true;
     musicImportStop = false;
-    var btn = $('musicImportBtn'), stopBtn = $('musicImportStop'), status = $('musicImportStatus');
     if(btn) btn.disabled = true;
     if(stopBtn){ stopBtn.hidden = false; stopBtn.disabled = false; }
     var ok = 0, already = 0, fail = 0, results = [], stopped = false;
-    var box = $('musicImportResult');
     if(box) box.innerHTML = '';
     try{
       for(var i = 0; i < lines.length; i++){

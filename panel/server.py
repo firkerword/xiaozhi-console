@@ -418,6 +418,22 @@ def _api_music_favorite_add(handler, xwebd, body, query):
     return {"ok": True, "song": song}
 
 
+@_api_route("POST", "/api/music/playlist/fetch")
+def _api_music_playlist_fetch(handler, xwebd, body, query):
+    url = (body or {}).get("url", "") if isinstance(body, dict) else ""
+    url = str(url or "").strip()
+    if not url:
+        return {"ok": False, "error": "缺少歌单链接"}, 400
+    try:
+        info = miyin_source.fetch_playlist(url)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}, 400
+    except Exception as e:
+        logger.warning("music playlist fetch failed: %s", e)
+        return {"ok": False, "error": "歌单解析失败：%s" % str(e)[:160]}, 502
+    return {"ok": True, **info}
+
+
 @_api_route("POST", "/api/music/favorite/import")
 def _api_music_favorite_import(handler, xwebd, body, query):
     q = (body or {}).get("query", "") if isinstance(body, dict) else ""
@@ -444,6 +460,122 @@ def _api_music_favorite_remove(handler, xwebd, body, query):
     if not song:
         return {"ok": False, "error": "歌曲不存在"}, 404
     return {"ok": True, "song": song}
+
+
+@_api_route("GET", "/api/music/device/status")
+def _api_music_device_status(handler, xwebd, body, query):
+    if not xwebd:
+        return {"ok": True, "online": False, "playing": False, "paused": False,
+                "song": False, "title": "", "id": "", "pos": 0, "duration": 0,
+                "error": "设备未连接"}
+    st = xwebd._request("GET", "/api/media/status", timeout=4)
+    if not isinstance(st, dict) or st.get("error"):
+        return {"ok": True, "online": False, "playing": False, "paused": False,
+                "song": False, "title": "", "id": "", "pos": 0, "duration": 0,
+                "error": "设备无响应：%s" % str((st or {}).get("error") or "unknown")}
+    song_id = str(st.get("id") or "")
+    lib_song = music_store.get_song(song_id) if song_id else None
+    out = {
+        "ok": True,
+        "online": True,
+        "playing": bool(st.get("playing")),
+        "paused": bool(st.get("paused")),
+        "song": bool(st.get("song")),
+        "title": str(st.get("title") or ""),
+        "id": song_id,
+        "pos": max(0, int(st.get("pos") or 0)),
+        "duration": max(0, int(st.get("duration") or 0)),
+    }
+    if lib_song:
+        out["library_id"] = lib_song.get("id")
+        out["title"] = lib_song.get("title") or out["title"]
+        out["singer"] = lib_song.get("singer") or ""
+        try:
+            ld = int(round(float(lib_song.get("duration") or 0)))
+            if ld > 0:
+                out["duration"] = ld
+        except Exception:
+            pass
+    try:
+        cfg = xwebd.get_assistant_config()
+        if isinstance(cfg, dict) and "volume" in cfg:
+            try:
+                out["volume"] = max(0, min(100, int(round(float(cfg.get("volume") or 0) * 100.0 / 40.0))))
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return out
+
+
+@_api_route("POST", "/api/music/device/command")
+def _api_music_device_command(handler, xwebd, body, query):
+    if not isinstance(body, dict):
+        return {"ok": False, "error": "无效请求"}, 400
+    if not xwebd:
+        return {"ok": False, "error": "设备未连接"}, 503
+    action = str(body.get("action") or "").strip().lower()
+
+    def send_media_cmd(payload):
+        res = xwebd._request("POST", "/api/media/command", payload, timeout=6)
+        if not isinstance(res, dict) or res.get("error"):
+            raise RuntimeError(str((res or {}).get("error") or "设备命令发送失败"))
+
+    try:
+        if action == "play":
+            sid = str(body.get("id") or "").strip()
+            song = music_store.get_song(sid)
+            if not song:
+                return {"ok": False, "error": "歌曲不存在"}, 404
+            send_media_cmd({"cmd": "music_play", "query": sid})
+            return {"ok": True, "song": song}
+        if action == "toggle":
+            send_media_cmd({"cmd": "media_toggle"})
+            return {"ok": True}
+        if action == "stop":
+            send_media_cmd({"cmd": "media_stop"})
+            return {"ok": True}
+        if action == "seek":
+            try:
+                pos = int(body.get("pos") or 0)
+            except Exception:
+                return {"ok": False, "error": "无效进度"}, 400
+            pos = max(0, min(3600, pos))
+            send_media_cmd({"cmd": "media_seek", "pos": pos})
+            return {"ok": True, "pos": pos}
+        if action in ("next", "prev"):
+            st = xwebd._request("GET", "/api/media/status", timeout=4)
+            cur_id = str((st or {}).get("id") or "") if isinstance(st, dict) else ""
+            songs = music_store.list_songs()
+            if not songs:
+                return {"ok": False, "error": "歌曲库为空"}, 400
+            idx = -1
+            for i, s in enumerate(songs):
+                if s.get("id") == cur_id:
+                    idx = i
+                    break
+            if idx < 0:
+                nxt = 0 if action == "next" else len(songs) - 1
+            else:
+                nxt = (idx + (1 if action == "next" else -1)) % len(songs)
+            song = songs[nxt]
+            send_media_cmd({"cmd": "music_play", "query": str(song.get("id") or "")})
+            return {"ok": True, "song": song}
+        if action == "volume":
+            try:
+                pct = int(round(float(body.get("volume") if body.get("volume") is not None else 50)))
+            except Exception:
+                pct = 50
+            pct = max(0, min(100, pct))
+            dev_vol = int(round(pct * 40.0 / 100.0))
+            res = xwebd.set_assistant_config({"volume": dev_vol})
+            if not isinstance(res, dict) or res.get("error"):
+                return {"ok": False, "error": "音量设置失败：%s" % str((res or {}).get("error") or "")}, 502
+            return {"ok": True, "volume": pct, "device_volume": dev_vol}
+        return {"ok": False, "error": "未知播放操作"}, 400
+    except Exception as e:
+        logger.warning("device music command failed action=%s: %s", action, e)
+        return {"ok": False, "error": "设备命令失败：%s" % str(e)[:140]}, 502
 
 
 @_api_route("GET", "/api/music/miyin")

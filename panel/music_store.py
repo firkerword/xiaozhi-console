@@ -186,6 +186,18 @@ def find_matching(title, artist=""):
     return _public(matches[0])
 
 
+def get_song(song_id):
+    sid = str(song_id or "").strip()
+    if not ID_RE.match(sid):
+        return None
+    with LOCK:
+        songs = _load_unlocked()
+    for s in songs:
+        if s.get("id") == sid:
+            return _public(s)
+    return None
+
+
 def set_favorite(song_id, favorite=True):
     sid = str(song_id or "").strip()
     if not ID_RE.match(sid):

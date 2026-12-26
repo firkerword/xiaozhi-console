@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 
@@ -84,8 +84,8 @@
   <section class="view" id="view-music" role="tabpanel" aria-labelledby="tab-music" hidden>
     <div class="card music-player-card" id="musicPlayerCard">
       <div class="card-head">
-        <h3>音乐播放器</h3>
-        <span class="hint">在线试听歌曲库（浏览器播放，不影响设备语音点歌）</span>
+        <h3>智伴播放器</h3>
+        <span class="hint">控制智伴设备播放歌曲（设备需在线且未休眠）</span>
       </div>
       <div class="mp-now">
         <div class="mp-cover" aria-hidden="true">
@@ -93,7 +93,7 @@
         </div>
         <div class="mp-meta">
           <div class="mp-title" id="mpTitle">未选择歌曲</div>
-          <div class="mp-sub" id="mpSub">在下方歌曲列表点击「播放」开始</div>
+          <div class="mp-sub" id="mpSub">在下方歌曲列表点击「播放」，由智伴设备播放</div>
         </div>
       </div>
       <div class="mp-progress">
@@ -113,6 +113,9 @@
           <button class="mp-btn" id="mpNext" type="button" title="下一首" aria-label="下一首">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
           </button>
+          <button class="mp-btn mp-btn-sm" id="mpStop" type="button" title="停止播放" aria-label="停止播放">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg>
+          </button>
         </div>
         <div class="mp-volume">
           <button class="mp-btn mp-btn-sm" id="mpMute" type="button" title="静音" aria-label="静音">
@@ -123,7 +126,6 @@
           <span class="mp-vol-txt" id="mpVolTxt">80%</span>
         </div>
       </div>
-      <audio id="musicAudio" preload="metadata"></audio>
     </div>
 
     <div class="card music-card" id="musicFavCard">
@@ -139,7 +141,7 @@
       <div class="music-fav-head"><b>收藏夹</b><span class="hint" id="musicFavHint">暂无收藏</span></div>
       <div id="musicFavList" class="music-list"><div class="hint">还没有收藏歌曲。可以在上方搜索后点「收藏」加入。</div></div>
       <div class="music-import-box">
-        <div class="music-import-head"><b>歌单导入</b><span class="hint">每行一首（歌名 或 歌名 - 歌手），支持粘贴或 .txt / .m3u / .m3u8 文件，最多 100 首</span></div>
+        <div class="music-import-head"><b>歌单导入</b><span class="hint">可直接粘贴酷我 / 网易云歌单分享链接，或每行一首（歌名 或 歌名 - 歌手）；也支持 .txt / .m3u / .m3u8 文件，最多导入 100 首</span></div>
         <input id="musicImportFile" class="music-import-file" type="file" accept=".txt,.m3u,.m3u8,text/plain">
         <textarea id="musicImportText" rows="3" placeholder="慢品人间烟火气 - 林知微&#10;晴天 周杰伦"></textarea>
         <div class="music-import-actions">
@@ -610,6 +612,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=52"></script>
-<script src="app.js?v=35"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

@@ -675,6 +675,133 @@ def search_candidates(query, cfg=None, limit=8):
     return {"query": q, "results": results}
 
 
+def _playlist_json(url, headers=None, timeout=12.0):
+    status, raw = _http_get(url, headers, timeout=timeout, want_json=True)
+    return json.loads(raw.decode("utf-8", "replace"))
+
+
+def _playlist_track(title, artist, duration=0):
+    title = _clean_text(title).strip()
+    artist = _clean_text(artist).strip()
+    if not title:
+        return None
+    query = ("%s - %s" % (title, artist)).strip(" -") if artist else title
+    return {"title": title, "artist": artist, "duration": int(duration or 0), "query": query}
+
+
+def _fetch_netease_playlist(url):
+    m = re.search(r"[?&]id=(\d+)", url) or re.search(r"/playlist/(\d+)", url)
+    if not m:
+        raise ValueError("网易云歌单链接里没有找到歌单 ID")
+    pid = m.group(1)
+    headers = {"Referer": "https://music.163.com/", "Accept": "application/json"}
+    data = _playlist_json("https://music.163.com/api/v6/playlist/detail?id=%s&n=1000" % pid,
+                          headers=headers, timeout=12.0)
+    pl = data.get("playlist") if isinstance(data, dict) else None
+    if not isinstance(pl, dict):
+        raise FreeSourceError("网易云歌单读取失败（可能已删除或需要登录）")
+    name = _clean_text(pl.get("name") or "").strip() or ("网易云歌单 %s" % pid)
+    ids = []
+    for x in (pl.get("trackIds") or []):
+        if isinstance(x, dict) and x.get("id") is not None:
+            sid = str(x.get("id"))
+            if sid and sid not in ids:
+                ids.append(sid)
+    # 旧接口兜底：部分歌单只返回 tracks
+    fallback = {}
+    for s in (pl.get("tracks") or []):
+        if not isinstance(s, dict):
+            continue
+        ar = s.get("ar") or s.get("artists") or []
+        artist = " / ".join(_clean_text(a.get("name") or "") for a in ar
+                            if isinstance(a, dict) and a.get("name"))
+        sid = str(s.get("id") or "")
+        if sid:
+            fallback[sid] = {
+                "title": s.get("name") or "",
+                "artist": artist,
+                "duration": int(s.get("dt") or s.get("duration") or 0) // 1000,
+            }
+    if not ids:
+        ids = list(fallback.keys())
+    smap = {}
+    for i in range(0, len(ids), 100):
+        chunk = ids[i:i + 100]
+        try:
+            d = _playlist_json("https://music.163.com/api/song/detail?ids=" +
+                               urllib.parse.quote("[" + ",".join(chunk) + "]"),
+                               headers=headers, timeout=12.0)
+        except Exception as e:
+            logger.info("netease playlist song batch failed: %s", e)
+            continue
+        for s in (d.get("songs") or []):
+            if not isinstance(s, dict):
+                continue
+            ar = s.get("ar") or s.get("artists") or []
+            artist = " / ".join(_clean_text(a.get("name") or "") for a in ar
+                                if isinstance(a, dict) and a.get("name"))
+            sid = str(s.get("id") or "")
+            if sid:
+                smap[sid] = {
+                    "title": s.get("name") or "",
+                    "artist": artist,
+                    "duration": int(s.get("dt") or s.get("duration") or 0) // 1000,
+                }
+    tracks = []
+    for sid in ids:
+        item = smap.get(sid) or fallback.get(sid)
+        if not item:
+            continue
+        t = _playlist_track(item.get("title"), item.get("artist"), item.get("duration") or 0)
+        if t:
+            tracks.append(t)
+    if not tracks:
+        raise FreeSourceError("网易云歌单里没有可读取的歌曲")
+    return {"platform": "netease", "name": name, "track_count": len(tracks), "tracks": tracks}
+
+
+def _fetch_kuwo_playlist(url):
+    m = re.search(r"playlist_detail/(\d+)", url) or re.search(r"[?&](?:pid|id)=(\d+)", url)
+    if not m:
+        raise ValueError("酷我歌单链接里没有找到歌单 ID")
+    pid = m.group(1)
+    api = ("http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=%s&pn=0&rn=500"
+           "&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1"
+           "&vipver=MUSIC_9.0.1.0_W1&newver=1" % pid)
+    data = _playlist_json(api, headers={"Referer": "https://www.kuwo.cn/", "User-Agent": UA}, timeout=12.0)
+    if not isinstance(data, dict):
+        raise FreeSourceError("酷我歌单读取失败")
+    raw_list = data.get("musiclist") or []
+    name = _clean_text(data.get("info") or data.get("name") or data.get("title") or "").strip() or ("酷我歌单 %s" % pid)
+    tracks = []
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        t = _playlist_track(item.get("name") or item.get("displayname") or "",
+                            item.get("artist") or "",
+                            item.get("duration") or 0)
+        if t:
+            tracks.append(t)
+        if len(tracks) >= 500:
+            break
+    if not tracks:
+        raise FreeSourceError("酷我歌单里没有可读取的歌曲")
+    return {"platform": "kuwo", "name": name, "track_count": len(tracks), "tracks": tracks}
+
+
+def fetch_playlist(url):
+    """解析酷我 / 网易云歌单分享链接，返回曲目列表（不自动收藏，供控制台确认导入）。"""
+    u = str(url or "").strip()
+    if not u.startswith(("http://", "https://")):
+        raise ValueError("请输入完整的歌单链接")
+    host = (urllib.parse.urlparse(u).hostname or "").lower()
+    if "music.163.com" in host or "163cn.tv" in host:
+        return _fetch_netease_playlist(u)
+    if "kuwo.cn" in host:
+        return _fetch_kuwo_playlist(u)
+    raise ValueError("暂不支持该链接，目前支持酷我、网易云歌单分享链接")
+
+
 def favorite_candidate(candidate, cfg=None):
     """把用户选中的在线搜索结果下载转码并加入歌曲库，同时标记为收藏。"""
     if not isinstance(candidate, dict):

@@ -880,3 +880,7 @@ def favorite_candidate(candidate):
 def import_favorite(query):
     cfg = load_config()
     return free_source.import_favorite(query, cfg)
+
+
+def fetch_playlist(url):
+    return free_source.fetch_playlist(url)
