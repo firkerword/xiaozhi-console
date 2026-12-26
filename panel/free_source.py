@@ -32,13 +32,23 @@ class FreeSourceError(Exception):
 
 def _clean_query(q):
     s = str(q or "").strip()
-    s = re.sub(r"^[《「【\"'“”‘’]+|[》」】\"'“”‘’]+$", "", s).strip()
-    s = re.sub(
-        r"^(?:请|麻烦|帮我|给我|我想听|想听|我要听|播放一下|播放歌曲|播放|放一首|放首|"
-        r"唱一首|唱首|来一首|来首|来一首歌|唱|放|搜索一下|搜索|搜一下|搜|查找一下|查找|"
-        r"找一下|找一首|找歌|找|查一下|查)+",
-        "", s).strip()
-    s = re.sub(r"(?:这首歌|这首歌曲|歌曲|的歌|吧|呀|啊|一下)$", "", s).strip()
+    # 语音点歌常带整句（如“我就想听XX，再给我搜一下。”），先取第一个短句
+    s = re.sub(r"[，。！？；、,.!?;]+.*$", "", s).strip()
+    s = re.sub(r"^[《「【\"'“”‘’\s]+|[》」】\"'“”‘’\s]+$", "", s).strip()
+    prev = None
+    while prev != s:
+        prev = s
+        s = re.sub(
+            r"^(?:请|麻烦|帮我|给我|我就想听|我就想|我想听|想听|我要听|我要|"
+            r"播放一下|播放歌曲|播放|放一首|放首|唱一首|唱首|来一首|来首|来一首歌|"
+            r"唱|放|搜索一下|搜索|搜一下|搜|查找一下|查找|找一下|找一首|找歌|找|"
+            r"查一下|查|听一下|听)+",
+            "", s).strip()
+        s = re.sub(
+            r"(?:这首歌|这首歌曲|歌曲|的歌|再给我搜一下|再搜一下|帮我搜一下|给我搜一下|"
+            r"再搜搜|再搜|搜一下|找一下|查一下|听一下|一下|吧|呀|啊|呢|嘛)$",
+            "", s).strip()
+    s = re.sub(r"[，。！？；、,.!?;：:]+", " ", s).strip()
     return s or str(q or "").strip()
 
 
@@ -342,6 +352,69 @@ def _rank_candidates(query, songs):
     return [x[2] for x in scored if x[0] >= 18]
 
 
+def _lcs_len(a, b):
+    if not a or not b:
+        return 0
+    prev = [0] * (len(b) + 1)
+    best = 0
+    for ca in a:
+        cur = [0] * (len(b) + 1)
+        for j, cb in enumerate(b, 1):
+            if ca == cb:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best:
+                    best = cur[j]
+        prev = cur
+    return best
+
+
+def _rank_candidates_relaxed(query, songs):
+    """语音识别同音错字兜底：如“漫品人间烟火器”仍能匹配“慢品人间烟火气”。"""
+    qn = _normalize(query)
+    if len(qn) < 3:
+        return []
+    qlow = query.lower()
+    scored = []
+    for idx, song in enumerate(songs):
+        title = str(song.get("title") or "")
+        title_low = title.lower()
+        tn = _normalize(title)
+        if not tn:
+            continue
+        if any(bad in title_low and bad not in qlow for bad in BAD_WORDS):
+            continue
+        if "+" in title and "+" not in query:
+            continue
+        matched = sum(1 for ch in qn if ch in tn)
+        ratio = matched / float(len(qn))
+        lcs = _lcs_len(qn, tn)
+        need = len(qn) - 2 if len(qn) >= 5 else len(qn) - 1
+        if matched < need and lcs < min(4, len(qn)):
+            continue
+        if ratio < 0.6 and lcs < min(4, len(qn)):
+            continue
+        score = ratio * 100 + lcs * 12
+        if qn in tn:
+            score += 30
+        dur = song.get("duration") or 0
+        try:
+            dur = float(dur)
+        except Exception:
+            dur = 0
+        if dur and dur < 45:
+            continue
+        if dur and dur < 120 and "片段" not in query:
+            score -= 10
+        elif dur and dur > 120:
+            score += 5
+        if len(title) > 26 and len(query) <= 12:
+            score -= 15
+        score -= idx * 0.5
+        scored.append((score, idx, song))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return [x[2] for x in scored[:4]]
+
+
 def _detect_ext(data):
     head = data[:16] if isinstance(data, (bytes, bytearray)) else b""
     if head.startswith(b"fLaC"):
@@ -467,6 +540,8 @@ def _resolve(query, cfg=None, trace=None, deadline_sec=None):
                 last_err = e
                 continue
             ranked = _rank_candidates(sq, songs)
+            if not ranked and songs:
+                ranked = _rank_candidates_relaxed(sq, songs)
             if ranked:
                 break
             if songs:
