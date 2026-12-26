@@ -84,6 +84,7 @@
     }else if(name === 'music'){
       musicRefresh(false);
       miyinLoad();
+      musicTfFolderLoad();
     }
     window.scrollTo({top:0, behavior:'auto'});
   }
@@ -1018,7 +1019,7 @@
     refreshPluginTabs();
     if(activeTab === 'wechat') wxRefresh(true);
     if(activeTab === 'clock') loadClockBrightness();
-    if(activeTab === 'music'){ musicRefresh(false); miyinLoad(); }
+    if(activeTab === 'music'){ musicRefresh(false); miyinLoad(); musicTfFolderLoad(); }
     if(activeTab === 'overview' && window.XZDevice && window.XZDevice.overview) window.XZDevice.overview();
     if(DEVICE_TABS.indexOf(activeTab) >= 0 && window.XZDevice && window.XZDevice.refreshActive) window.XZDevice.refreshActive();
     toast('已刷新');
@@ -1064,7 +1065,8 @@
   /* ---------- 歌曲库（HA 存歌，设备按需拉取） ---------- */
   var musicSongs = [];
   var musicUploading = false;
-  var musicPlayer = { id: '', title: '', pos: 0, duration: 0, playing: false, paused: false, online: false, volume: 80, lastVolume: 80, seeking: false, volumeDragging: false, busy: false, polling: false, timer: null, error: '' };
+  var musicPlayer = { id: '', title: '', pos: 0, duration: 0, playing: false, paused: false, online: false, volume: 80, lastVolume: 80, seeking: false, volumeDragging: false, busy: false, polling: false, timer: null, error: '', mode: 'order', queueSig: '' };
+  var musicModeLabels = { order: '顺序播放', random: '随机播放', repeat: '列表循环', one: '单曲循环' };
   var musicSearchResults = [];
   var musicSearching = false;
   var musicFavBusy = '';
@@ -1157,8 +1159,52 @@
     if($('mpMute')) $('mpMute').classList.toggle('is-muted', vol <= 0);
     if($('mpVolume') && !musicPlayer.volumeDragging) $('mpVolume').value = vol;
     if($('mpVolTxt')) $('mpVolTxt').textContent = vol + '%';
+    document.querySelectorAll('[data-mp-mode]').forEach(function(btn){
+      btn.classList.toggle('active', btn.getAttribute('data-mp-mode') === (musicPlayer.mode || 'order'));
+      btn.disabled = !musicPlayer.online || musicPlayer.busy;
+    });
+    if($('mpModeHint')) $('mpModeHint').textContent = '当前：' + (musicModeLabels[musicPlayer.mode] || musicModeLabels.order);
     musicPlayerUpdateTime();
     musicPlayerSyncRows();
+    musicQueueRender();
+  }
+  function musicQueueRender(){
+    var box = $('mpQueueList');
+    if(!box) return;
+    if($('mpQueueHint')){
+      $('mpQueueHint').textContent = musicSongs.length
+        ? ('共 ' + musicSongs.length + ' 首 · 收藏优先' + (musicSongs.length > 5 ? ' · 上下滑动查看' : ''))
+        : '歌曲库为空';
+    }
+    var sig = musicSongs.map(function(s){ return s.id; }).join(',') + '|' + (musicPlayer.id || '') + '|' + (musicPlayer.title || '') + '|' + (musicPlayer.playing ? '1' : '0') + '|' + (musicPlayer.paused ? '1' : '0');
+    if(sig === musicPlayer.queueSig) return;
+    musicPlayer.queueSig = sig;
+    var prevScroll = box.scrollTop || 0;
+    if(!musicSongs.length){
+      box.innerHTML = '<div class="hint">歌曲库为空，请先上传歌曲；设备也可播放 TF 卡本地歌曲。</div>';
+      box.scrollTop = 0;
+      return;
+    }
+    box.innerHTML = musicSongs.map(function(s, i){
+      var cur = musicPlayer.id ? (s.id === musicPlayer.id) : (!musicPlayer.title ? false : s.title === musicPlayer.title);
+      var isPlaying = cur && musicPlayer.playing && !musicPlayer.paused;
+      var meta = [];
+      if(s.singer) meta.push(s.singer);
+      meta.push(musicFmtDur(s.duration));
+      if(s.favorite) meta.push('★ 收藏');
+      var state = isPlaying ? '播放中' : (cur ? (musicPlayer.paused ? '已暂停' : '已停止') : '');
+      return '<div class="mp-queue-row' + (cur ? ' is-current' : '') + (isPlaying ? ' is-playing' : '') + '">' +
+        '<button class="mp-queue-pick" type="button" data-mp-queue="' + esc(s.id) + '" title="播放这首歌">' +
+          '<span class="mp-queue-idx">' + (i + 1) + '</span>' +
+          '<span class="mp-queue-main">' +
+            '<span class="mp-queue-title">' + (s.favorite ? '★ ' : '') + esc(s.title || '') + '</span>' +
+            '<span class="mp-queue-meta">' + esc(meta.join(' · ')) + '</span>' +
+          '</span>' +
+          '<span class="mp-queue-state">' + state + '</span>' +
+        '</button>' +
+      '</div>';
+    }).join('');
+    box.scrollTop = prevScroll;
   }
   async function musicPlayerPoll(){
     if(musicPlayer.polling) return;
@@ -1179,6 +1225,7 @@
       }else{
         musicPlayer.online = true;
         musicPlayer.error = '';
+        if(d.mode && musicModeLabels[d.mode]) musicPlayer.mode = d.mode;
         if(typeof d.volume === 'number' && !musicPlayer.volumeDragging){
           musicPlayer.volume = d.volume;
           if(d.volume > 0) musicPlayer.lastVolume = d.volume;
@@ -1229,6 +1276,9 @@
         if(typeof d.volume === 'number'){ musicPlayer.volume = d.volume; if(d.volume > 0) musicPlayer.lastVolume = d.volume; }
       }else if(action === 'seek'){
         musicPlayer.pos = Math.max(0, Number(d.pos || (payload.pos || 0)));
+      }else if(action === 'mode'){
+        if(d.mode && musicModeLabels[d.mode]) musicPlayer.mode = d.mode;
+        setTimeout(musicPlayerPoll, 250);
       }else{
         if(d.song){
           musicPlayer.id = d.song.id || musicPlayer.id;
@@ -1277,6 +1327,19 @@
       if($('mpPrev')) $('mpPrev').addEventListener('click', function(){ musicPlayerStep(-1); });
       if($('mpNext')) $('mpNext').addEventListener('click', function(){ musicPlayerStep(1); });
       if($('mpStop')) $('mpStop').addEventListener('click', function(){ musicDeviceCommand('stop'); });
+      if($('mpModes')) $('mpModes').addEventListener('click', function(ev){
+        var el = ev.target && ev.target.closest ? ev.target.closest('[data-mp-mode]') : null;
+        if(!el) return;
+        var m = el.getAttribute('data-mp-mode');
+        if(!m || m === (musicPlayer.mode || 'order')) return;
+        musicDeviceCommand('mode', {mode: m});
+      });
+      if($('mpQueueList')) $('mpQueueList').addEventListener('click', function(ev){
+        var el = ev.target && ev.target.closest ? ev.target.closest('[data-mp-queue]') : null;
+        if(!el) return;
+        var id = el.getAttribute('data-mp-queue');
+        if(id) musicPlayerRowClick(id);
+      });
       if($('mpMute')) $('mpMute').addEventListener('click', function(){
         var target = musicPlayer.volume > 0 ? 0 : (musicPlayer.lastVolume || 50);
         musicDeviceCommand('volume', {volume: target});
@@ -1724,6 +1787,41 @@
       await musicRefresh(false);
     }catch(e){ toast('删除失败：' + e.message); }
   }
+  async function musicTfFolderLoad(){
+    var box = $('musicTfFolder');
+    if(!box) return;
+    if($('musicTfFolderStatus')) $('musicTfFolderStatus').textContent = '正在读取…';
+    try{
+      var r = await api('panel/api/music/tf_folder');
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      box.value = d.text || '';
+      if($('musicTfFolderStatus')) $('musicTfFolderStatus').textContent = d.online === false ? '设备未连接' : (box.value ? '已设置自定义文件夹' : '当前使用默认目录');
+    }catch(e){
+      if($('musicTfFolderStatus')) $('musicTfFolderStatus').textContent = '读取失败：' + ((e && e.message) || e);
+    }
+  }
+  async function musicTfFolderSave(text){
+    var box = $('musicTfFolder');
+    var btn = $('musicTfFolderSave'), resetBtn = $('musicTfFolderReset');
+    if(btn) btn.disabled = true;
+    if(resetBtn) resetBtn.disabled = true;
+    if($('musicTfFolderStatus')) $('musicTfFolderStatus').textContent = '正在保存…';
+    try{
+      var r = await api('panel/api/music/tf_folder', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text: text || ''})});
+      var d = r.data || {};
+      if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+      if(box) box.value = d.text || '';
+      if($('musicTfFolderStatus')) $('musicTfFolderStatus').textContent = (d.text ? '已保存，重新进入设备音乐界面后按新目录扫描' : '已恢复默认目录');
+      toast(d.text ? 'TF 音乐文件夹已保存' : '已恢复默认 TF 文件夹');
+    }catch(e){
+      if($('musicTfFolderStatus')) $('musicTfFolderStatus').textContent = '保存失败：' + ((e && e.message) || e);
+      toast('保存 TF 文件夹失败：' + ((e && e.message) || e));
+    }finally{
+      if(btn) btn.disabled = false;
+      if(resetBtn) resetBtn.disabled = false;
+    }
+  }
   musicPlayerInit();
   if($('musicSearchBtn')) $('musicSearchBtn').addEventListener('click', musicSearch);
   if($('musicSearchInput')) $('musicSearchInput').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); musicSearch(); } });
@@ -1736,6 +1834,8 @@
   });
   if($('btnMusicUpload')) $('btnMusicUpload').addEventListener('click', musicUpload);
   if($('btnMusicRefresh')) $('btnMusicRefresh').addEventListener('click', function(){ musicRefresh(true); });
+  if($('musicTfFolderSave')) $('musicTfFolderSave').addEventListener('click', function(){ var box = $('musicTfFolder'); musicTfFolderSave(box ? box.value : ''); });
+  if($('musicTfFolderReset')) $('musicTfFolderReset').addEventListener('click', function(){ var box = $('musicTfFolder'); if(box) box.value = ''; musicTfFolderSave(''); });
 
   /* ---------- 在线歌源：觅音 ---------- */
   var miyinCfg = null;

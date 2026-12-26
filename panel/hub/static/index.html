@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 
@@ -126,6 +126,21 @@
           <span class="mp-vol-txt" id="mpVolTxt">80%</span>
         </div>
       </div>
+      <div class="mp-mode-row">
+        <span class="mp-mode-label">播放模式</span>
+        <div class="mp-modes" id="mpModes" role="group" aria-label="播放模式">
+          <button class="mp-mode active" type="button" data-mp-mode="order" title="顺序播放：列表播完停止">顺序</button>
+          <button class="mp-mode" type="button" data-mp-mode="random" title="随机播放">随机</button>
+          <button class="mp-mode" type="button" data-mp-mode="repeat" title="列表循环：播完从头继续">循环</button>
+          <button class="mp-mode" type="button" data-mp-mode="one" title="单曲循环：重复当前歌曲">单曲</button>
+        </div>
+        <span class="hint" id="mpModeHint">当前：顺序播放</span>
+      </div>
+      <div class="mp-queue-head">
+        <b>播放列表</b>
+        <span class="hint" id="mpQueueHint">歌曲库为空</span>
+      </div>
+      <div id="mpQueueList" class="mp-queue-list" tabindex="0" aria-label="播放列表"><div class="hint">歌曲库为空，请先上传歌曲；设备也可播放 TF 卡本地歌曲。</div></div>
     </div>
 
     <div class="card music-card" id="musicFavCard">
@@ -166,6 +181,15 @@
         <span class="hint">保存在 HA 加载项 /data/xiaozhi_music/，智伴按需只下载当前一首</span>
       </div>
       <p class="muted music-desc">上传音频后自动转成设备友好的 16kHz 单声道 32kbps MP3；语音说“唱首歌 / 唱XX / 来首歌”时，智伴通过设备工具 <code>self.sing_song</code> 拉取并播放，<code>self.song_list</code> 查询歌单。</p>
+      <div class="music-tffolder">
+        <div class="music-tffolder-head"><b>TF 卡音乐文件夹</b><span class="hint">留空扫描默认目录；多个文件夹用换行分隔，每行一个路径（如 /mnt/udisk/music，最多 8 个）</span></div>
+        <textarea id="musicTfFolder" rows="2" placeholder="/mnt/udisk/music"></textarea>
+        <div class="music-tffolder-actions">
+          <button class="btn primary sm" id="musicTfFolderSave" type="button">保存文件夹</button>
+          <button class="btn sm ghost" id="musicTfFolderReset" type="button">恢复默认</button>
+          <span class="hint" id="musicTfFolderStatus"></span>
+        </div>
+      </div>
       <div class="music-upload-row">
         <input id="musicFiles" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.aac,.opus" multiple>
         <button class="btn primary" id="btnMusicUpload" type="button">上传歌曲</button>
@@ -618,7 +642,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="device.js?v=52"></script>
-<script src="app.js?v=38"></script>
+<script src="device.js?v=53"></script>
+<script src="app.js?v=39"></script>
 </body>
 </html>

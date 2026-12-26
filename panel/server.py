@@ -31,6 +31,7 @@ import shutil
 import uuid
 import io
 import queue
+import random
 import mimetypes
 
 logger = logging.getLogger("panel.server")
@@ -462,18 +463,31 @@ def _api_music_favorite_remove(handler, xwebd, body, query):
     return {"ok": True, "song": song}
 
 
+_MUSIC_MODE_LABELS = {
+    "order": "顺序播放",
+    "random": "随机播放",
+    "repeat": "列表循环",
+    "one": "单曲循环",
+}
+
+
 @_api_route("GET", "/api/music/device/status")
 def _api_music_device_status(handler, xwebd, body, query):
     if not xwebd:
         return {"ok": True, "online": False, "playing": False, "paused": False,
                 "song": False, "title": "", "id": "", "pos": 0, "duration": 0,
+                "mode": "order", "mode_label": _MUSIC_MODE_LABELS["order"],
                 "error": "设备未连接"}
     st = xwebd._request("GET", "/api/media/status", timeout=4)
     if not isinstance(st, dict) or st.get("error"):
         return {"ok": True, "online": False, "playing": False, "paused": False,
                 "song": False, "title": "", "id": "", "pos": 0, "duration": 0,
+                "mode": "order", "mode_label": _MUSIC_MODE_LABELS["order"],
                 "error": "设备无响应：%s" % str((st or {}).get("error") or "unknown")}
     song_id = str(st.get("id") or "")
+    mode = str(st.get("mode") or "order").strip().lower()
+    if mode not in _MUSIC_MODE_LABELS:
+        mode = "order"
     lib_song = music_store.get_song(song_id) if song_id else None
     out = {
         "ok": True,
@@ -485,6 +499,8 @@ def _api_music_device_status(handler, xwebd, body, query):
         "id": song_id,
         "pos": max(0, int(st.get("pos") or 0)),
         "duration": max(0, int(st.get("duration") or 0)),
+        "mode": mode,
+        "mode_label": _MUSIC_MODE_LABELS[mode],
     }
     if lib_song:
         out["library_id"] = lib_song.get("id")
@@ -543,9 +559,18 @@ def _api_music_device_command(handler, xwebd, body, query):
             pos = max(0, min(3600, pos))
             send_media_cmd({"cmd": "media_seek", "pos": pos})
             return {"ok": True, "pos": pos}
+        if action == "mode":
+            mode = str(body.get("mode") or "").strip().lower()
+            if mode not in _MUSIC_MODE_LABELS:
+                return {"ok": False, "error": "无效播放模式"}, 400
+            send_media_cmd({"cmd": "media_mode", "mode": mode})
+            return {"ok": True, "mode": mode, "mode_label": _MUSIC_MODE_LABELS[mode]}
         if action in ("next", "prev"):
             st = xwebd._request("GET", "/api/media/status", timeout=4)
             cur_id = str((st or {}).get("id") or "") if isinstance(st, dict) else ""
+            mode = str((st or {}).get("mode") or "order").strip().lower() if isinstance(st, dict) else "order"
+            if mode not in _MUSIC_MODE_LABELS:
+                mode = "order"
             songs = music_store.list_songs()
             if not songs:
                 return {"ok": False, "error": "歌曲库为空"}, 400
@@ -554,7 +579,14 @@ def _api_music_device_command(handler, xwebd, body, query):
                 if s.get("id") == cur_id:
                     idx = i
                     break
-            if idx < 0:
+            if mode == "random" and len(songs) > 1:
+                if idx < 0:
+                    nxt = random.randrange(len(songs))
+                else:
+                    nxt = random.randrange(len(songs) - 1)
+                    if nxt >= idx:
+                        nxt += 1
+            elif idx < 0:
                 nxt = 0 if action == "next" else len(songs) - 1
             else:
                 nxt = (idx + (1 if action == "next" else -1)) % len(songs)
@@ -576,6 +608,27 @@ def _api_music_device_command(handler, xwebd, body, query):
     except Exception as e:
         logger.warning("device music command failed action=%s: %s", action, e)
         return {"ok": False, "error": "设备命令失败：%s" % str(e)[:140]}, 502
+
+
+@_api_route("GET", "/api/music/tf_folder")
+def _api_music_tf_folder_get(handler, xwebd, body, query):
+    if not xwebd:
+        return {"ok": True, "online": False, "text": ""}
+    res = xwebd._request("GET", "/api/media/tf_folder", timeout=5)
+    if not isinstance(res, dict) or res.get("error"):
+        return {"ok": False, "error": "读取 TF 音乐文件夹失败：%s" % str((res or {}).get("error") or "unknown")}, 502
+    return {"ok": True, "text": str(res.get("text") or "")}
+
+
+@_api_route("POST", "/api/music/tf_folder")
+def _api_music_tf_folder_save(handler, xwebd, body, query):
+    if not xwebd:
+        return {"ok": False, "error": "设备未连接"}, 503
+    text = str((body or {}).get("text") or "") if isinstance(body, dict) else ""
+    res = xwebd._request("POST", "/api/media/tf_folder", {"text": text}, timeout=5)
+    if not isinstance(res, dict) or res.get("error"):
+        return {"ok": False, "error": str((res or {}).get("error") or "保存失败")}, 400
+    return {"ok": True, "text": str(res.get("text") or "")}
 
 
 @_api_route("GET", "/api/music/miyin")

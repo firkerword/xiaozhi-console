@@ -1967,6 +1967,24 @@ class MCPHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json(500, {"ok": False, "error": str(e)})
             return
+        if path == "/music/queue":
+            try:
+                songs = music_store.list_songs()
+                out = []
+                for s in songs[:120]:
+                    item = {
+                        "id": str(s.get("id") or ""),
+                        "title": str(s.get("title") or ""),
+                        "singer": str(s.get("singer") or ""),
+                        "duration": int(round(float(s.get("duration") or 0))),
+                    }
+                    if s.get("favorite"):
+                        item["favorite"] = True
+                    out.append(item)
+                self._json(200, {"ok": True, "total": len(songs), "songs": out})
+            except Exception as e:
+                self._json(500, {"ok": False, "error": str(e)[:160]})
+            return
         if path == "/music/resolve":
             qs = parse_qs(parsed.query)
             q = (qs.get("q") or [""])[0]

@@ -340,6 +340,10 @@ button{color:inherit}
 .demo-diag .diag-item-name{font-weight:600;color:var(--txt);flex:0 0 auto;white-space:nowrap}
 .demo-diag .diag-item-msg{color:var(--dim);font-size:11px;flex:1;min-width:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .plugin-settings{display:flex;flex-direction:column;gap:7px}
+.plugin-settings textarea{width:100%;min-height:64px;resize:vertical;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:8px 10px;font-size:12.5px;line-height:1.55;outline:none;font-family:inherit}
+.plugin-settings textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(90,214,255,.12)}
+html[data-theme="light"] .plugin-settings textarea{background:#fff;border-color:var(--line)}
+@media (max-width:600px){.plugin-settings textarea{font-size:16px}}
 .plugin-set-row{display:flex;align-items:center;justify-content:space-between;gap:9px;font-size:12px;color:var(--dim)}
 .plugin-set-row input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
 .plugin-set-row output{min-width:40px;text-align:right;font-weight:800;color:var(--txt)}
@@ -781,6 +785,67 @@ html[data-theme="light"] .music-search-result::-webkit-scrollbar-thumb{backgroun
   .music-import-actions .btn{flex:1 1 100%}
 }
 
+/* ---------- 播放模式 / 播放队列 / TF 文件夹 ---------- */
+.mp-mode-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mp-mode-label{font-size:12.5px;font-weight:700;color:var(--accent);flex:0 0 auto}
+.mp-modes{display:flex;gap:6px;flex-wrap:wrap}
+.mp-mode{appearance:none;border:1px solid var(--line);background:var(--panel-2);color:var(--dim);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:700;cursor:pointer;transition:.15s;min-height:32px}
+.mp-mode:hover{border-color:var(--accent);color:var(--txt)}
+.mp-mode.active{border-color:transparent;color:#06111f;background:linear-gradient(135deg,#6fe0ff,#8aa0ff);box-shadow:0 4px 12px rgba(80,170,255,.22)}
+.mp-mode:disabled{opacity:.5;cursor:not-allowed}
+.mp-mode-row .hint{margin-left:auto;font-size:11.5px}
+.mp-queue-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:2px}
+.mp-queue-head b{font-size:12.5px;color:var(--accent)}
+.mp-queue-list{display:flex;flex-direction:column;gap:6px;max-height:min(240px,32vh);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-right:3px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.mp-queue-list::-webkit-scrollbar{width:6px}
+.mp-queue-list::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+.mp-queue-list:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:10px}
+.mp-queue-row{flex:0 0 auto}
+.mp-queue-pick{appearance:none;width:100%;border:1px solid var(--line-soft);background:rgba(10,18,32,.22);color:var(--txt);border-radius:10px;padding:7px 10px;display:flex;align-items:center;gap:10px;text-align:left;cursor:pointer;min-width:0;transition:.15s}
+.mp-queue-pick:hover{border-color:var(--accent);background:rgba(90,214,255,.06)}
+.mp-queue-row.is-current .mp-queue-pick{border-color:var(--accent);background:rgba(90,214,255,.08)}
+.mp-queue-idx{flex:0 0 24px;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;text-align:right}
+.mp-queue-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.mp-queue-title{font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-queue-row.is-playing .mp-queue-title{color:var(--accent)}
+.mp-queue-meta{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-queue-state{flex:0 0 auto;font-size:11px;color:var(--accent);white-space:nowrap}
+.mp-queue-state:empty{display:none}
+.music-tffolder{margin-top:2px;padding:10px 12px;border:1px dashed var(--line-soft);border-radius:12px;background:rgba(10,18,32,.22);display:flex;flex-direction:column;gap:8px}
+.music-tffolder-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.music-tffolder-head b{font-size:12.5px;color:var(--txt)}
+.music-tffolder-head .hint{font-size:11.5px;line-height:1.5}
+.music-tffolder textarea{width:100%;min-height:54px;resize:vertical;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:8px 10px;font-size:12.5px;line-height:1.55;outline:none;font-family:inherit}
+.music-tffolder textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(90,214,255,.12)}
+.music-tffolder-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.music-tffolder-actions .btn{width:auto;min-width:0;padding:7px 14px}
+.music-tffolder-actions .hint{flex:1 1 200px;min-width:0;font-size:11.5px;line-height:1.5}
+html[data-theme="light"] .mp-queue-pick{background:#f7faff}
+html[data-theme="light"] .mp-queue-row.is-current .mp-queue-pick{background:#eef7ff;border-color:#8fc5ea}
+html[data-theme="light"] .mp-mode{background:#f1f7ff;border-color:#c5d5e8}
+html[data-theme="light"] .mp-mode.active{color:#fff;background:linear-gradient(135deg,#178fce,#5062dd)}
+html[data-theme="light"] .music-tffolder{background:#f7faff;border-color:var(--line-soft)}
+html[data-theme="light"] .music-tffolder textarea{background:#fff;border-color:var(--line)}
+html[data-theme="light"] .mp-queue-list::-webkit-scrollbar-thumb{background:#c5d5e8}
+@media (max-width:600px){
+  .mp-mode-row{gap:6px}
+  .mp-mode-label{flex:1 1 100%}
+  .mp-modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;flex:1 1 100%}
+  .mp-mode{width:100%;padding:7px 4px;min-height:36px;font-size:12.5px}
+  .mp-mode-row .hint{flex:1 1 100%;margin-left:0;font-size:11.5px}
+  .mp-queue-list{max-height:min(230px,34vh);gap:6px}
+  .mp-queue-pick{padding:8px 9px;gap:8px}
+  .mp-queue-title{font-size:12.5px}
+  .mp-queue-meta{font-size:10.5px}
+  .mp-queue-state{font-size:10.5px}
+  .music-tffolder{padding:10px;gap:8px}
+  .music-tffolder-head .hint{font-size:11.5px}
+  .music-tffolder textarea{font-size:16px;min-height:72px}
+  .music-tffolder-actions{gap:8px}
+  .music-tffolder-actions .btn{flex:1 1 0;min-height:36px;padding:7px 8px}
+  .music-tffolder-actions .hint{flex:1 1 100%;min-height:0;line-height:1.5}
+}
+
 html[data-theme="light"] .cfg-panel{background:#f8fbff;border-color:var(--line-soft)}
 html[data-theme="light"] .cfg-sub{background:#f1f7ff;border-color:var(--line-soft)}
 html[data-theme="light"] .cfg-toggle{background:#ffffff;border-color:#c5d5e8}
@@ -827,3 +892,18 @@ html[data-theme="light"] .music-probe-row input{background:#fff;border-color:var
 .cfg-group.cfg-folded{padding:10px 12px}
 .cfg-group.cfg-folded>.cfg-body:not(.collapsed){display:flex;flex-direction:column;gap:8px}
 #customClockSection,#schedCfgSection,#brightnessSection{display:flex;flex-direction:column;gap:8px}
+
+/* ---------- 插件页拟物圆润风格 ---------- */
+.plugin-card{border-radius:14px;padding:14px;background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.012)),rgba(10,18,32,.55);box-shadow:0 10px 28px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.07)}
+.plugin-card h3{line-height:1.35}
+.plugin-fold{margin-top:6px;border:1px solid var(--line-soft);border-radius:10px;padding:9px 11px;background:rgba(255,255,255,.025);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.plugin-fold>summary{font-size:12.5px;padding:2px 0;gap:8px}
+.plugin-fold>summary::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--mute);font-size:0;display:inline-block;flex:0 0 auto;transition:.15s;transform:none}
+.plugin-fold[open]>summary::before{background:var(--accent);box-shadow:0 0 8px rgba(90,214,255,.55);transform:scale(1.15)}
+.plugin-actions .btn,.plugin-actions .btn.sm{border-radius:12px}
+.plugin-card .btn{box-shadow:0 3px 10px rgba(0,0,0,.15),inset 0 1px 0 rgba(255,255,255,.06)}
+.plugin-card .btn.primary{box-shadow:0 7px 16px rgba(66,140,255,.25),inset 0 1px 0 rgba(255,255,255,.24)}
+.plugin-card .cfg-field input,.plugin-card .cfg-field select,.plugin-card .cfg-field textarea{border-radius:12px;box-shadow:inset 0 2px 4px rgba(0,0,0,.12)}
+.plugin-card .pill{padding:4px 10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+html[data-theme="light"] .plugin-card{background:linear-gradient(180deg,#ffffff,#f4f9ff);box-shadow:0 8px 22px rgba(47,80,124,.10),inset 0 1px 0 #fff}
+html[data-theme="light"] .plugin-fold{background:rgba(241,247,255,.72);border-color:var(--line-soft)}

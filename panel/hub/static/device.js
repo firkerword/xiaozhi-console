@@ -35,7 +35,8 @@
     radio: { cn: '收音机', desc: '网络电台：116 个电台、滑动选台、后台播放；停用或卸载后桌面入口自动隐藏' },
     wake_reply: { cn: '唤醒回复', desc: '唤醒后播放人声回复或内置消息提示音（5 种固定可选，不随机）' },
     wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
-    eyes: { cn: '表情包管理', desc: '眼睛表情包风格切换（原厂动画 / 凯伦像素眼 / OLED 灵动大眼）' }
+    eyes: { cn: '表情包管理', desc: '眼睛表情包风格切换（原厂动画 / 凯伦像素眼 / OLED 灵动大眼）' },
+    music: { cn: '音乐播放器', desc: 'HA 歌单 + TF 卡本地音乐；支持顺序/随机/列表循环/单曲循环和自定义 TF 音乐文件夹' }
   };
 
   var ALARM_HOLIDAYS = [
@@ -344,7 +345,9 @@
       panelApi('/api/plugin/battery/config'),
       panelApi('/api/plugins/repo/settings'),
       panelApi('/api/plugin/alarm/list').catch(function(){ return {}; }),
-      panelApi('/api/plugin/wake_reply/config').catch(function(){ return {}; })
+      panelApi('/api/plugin/wake_reply/config').catch(function(){ return {}; }),
+      panelApi('/api/music/tf_folder').catch(function(){ return null; }),
+      panelApi('/api/music/device/status').catch(function(){ return null; })
     ]);
     var installedDoc = (rs[0].data && !rs[0].data.error) ? rs[0].data : {};
     var installed = installedDoc.plugins || [];
@@ -360,6 +363,8 @@
     var repoSettings = (rs[7].data && !rs[7].data.error) ? rs[7].data : {mode:'direct', custom:'', presets:[]};
     var alarmDoc = (rs[8] && rs[8].data && !rs[8].data.error) ? rs[8].data : null;
     var wakeReply = (rs[9] && rs[9].data && !rs[9].data.error) ? rs[9].data : {};
+    var musicFolderDoc = (rs[10] && rs[10].data && !rs[10].data.error) ? rs[10].data : {};
+    var musicDevDoc = (rs[11] && rs[11].data && !rs[11].data.error) ? rs[11].data : {};
     state.repoProxy = { mode: repoSettings.mode || 'direct', custom: repoSettings.custom || '', presets: repoSettings.presets || [] };
     state.eyes = eyes;
     var installedMap = {};
@@ -535,6 +540,18 @@
           '<div class="plugin-set-row"><span>满电提示音</span><input id="plgBattFullPrompt" class="dev-switch" type="checkbox"' + (fullPromptOn ? ' checked' : '') + '></div>' +
           '</div></details>';
       }
+      if(p.name === 'music'){
+        var mf = typeof musicFolderDoc.text === 'string' ? musicFolderDoc.text : '';
+        var mm = (musicDevDoc && musicDevDoc.mode) ? musicDevDoc.mode : 'order';
+        var modeDefs = [['order','顺序播放'],['random','随机播放'],['repeat','列表循环'],['one','单曲循环']];
+        var modeOpts = modeDefs.map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === mm ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('');
+        extra += '<details class="plugin-fold"><summary>音乐设置</summary><div class="plugin-detail plugin-settings">' +
+          '<label class="cfg-field">播放模式<select id="plgMusicMode">' + modeOpts + '</select></label>' +
+          '<label class="cfg-field">TF 卡音乐文件夹<textarea id="plgMusicFolder" rows="2" placeholder="/mnt/udisk/music">' + esc(mf) + '</textarea></label>' +
+          '<div class="inline-actions" style="margin-top:4px"><button class="btn sm primary" id="plgMusicSave" type="button">保存音乐设置</button><button class="btn sm" id="plgMusicReset" type="button">恢复默认文件夹</button><span class="hint" id="plgMusicHint">留空扫描默认目录</span></div>' +
+          '<div class="hint">TF 路径支持 /mnt/ 下任意文件夹或 /var/upgrade/music，每行一个（最多 8 个）；保存后设备音乐界面实时生效。</div>' +
+        '</div></details>';
+      }
       var extraBtns = '';
       if(p.name === 'files') extraBtns += '<button class="btn sm primary" data-open-tab="files" type="button">进入</button>';
       if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
@@ -543,6 +560,7 @@
       if(p.name === 'wakecfg') tipText = '唤醒词设置：主唤醒词用小写拼音和空格（默认 zhi ban zhi ban / 阈值 0.28）；自定义唤醒词英文逗号分隔（如 xiao zhi xiao zhi,ni hao xiao zhi），阈值数量一一对应（如 0.34,0.36），每项 0~1；修改后需重启设备生效；填错可点恢复默认。';
       if(p.name === 'wake_reply') tipText = '唤醒回复：可选人声回复或消息提示音；提示音内置 5 种固定音效，不随机，可试听并切换。卸载插件后自动回退人声回复。';
       if(p.name === 'radio') tipText = '收音机：116 个网络电台，上下滑动平滑选台、左右滑动切分类，播放时自动息屏后台继续；停用后桌面「收音机」入口也会自动隐藏。';
+      if(p.name === 'music') tipText += '。展开「音乐设置」可设置播放模式和 TF 卡自定义音乐文件夹。';
       var sortBar = state.pluginSort ? ('<div class="plugin-sort-bar"><button class="btn sm" data-dev-plugin-move="up" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === 0 ? ' disabled' : '') + '>↑ 上移</button><button class="btn sm" data-dev-plugin-move="down" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === installedView.length - 1 ? ' disabled' : '') + '>↓ 下移</button></div>') : '';
       return '<div class="plugin-card" data-plugin-card="' + esc(p.name) + '">' + sortBar +
         '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(tipText) + '" aria-label="插件说明">?</button></h3>' +
@@ -1138,6 +1156,30 @@
       state.demoTimer = setInterval(autoRefresh, 10000);
     }
     initDemoTest(body);
+    bind('plgMusicSave', async function(){
+      var btn = $('plgMusicSave'), ta = $('plgMusicFolder'), sel = $('plgMusicMode'), hint = $('plgMusicHint');
+      if(!ta || !sel) return;
+      busyBtn(btn, true, '保存中…');
+      try{
+        var r1 = await panelApi('/api/music/tf_folder', jsonOpts('POST', {text: ta.value || ''}));
+        if(!r1.ok || (r1.data && r1.data.ok === false)) throw new Error((r1.data && r1.data.error) || ('HTTP ' + r1.status));
+        if(r1.data && typeof r1.data.text === 'string') ta.value = r1.data.text;
+        var r2 = await panelApi('/api/music/device/command', jsonOpts('POST', {action:'mode', mode: sel.value}));
+        if(!r2.ok || (r2.data && r2.data.ok === false)) throw new Error((r2.data && r2.data.error) || ('HTTP ' + r2.status));
+        if(hint) hint.textContent = '已保存 · ' + sel.options[sel.selectedIndex].text + (ta.value ? ' · 自定义文件夹' : ' · 默认文件夹');
+        toast('音乐设置已保存');
+      }catch(e){
+        var msg = (e && e.message) || String(e);
+        if(hint) hint.textContent = '保存失败：' + msg;
+        toast('保存失败：' + msg);
+      }finally{ busyBtn(btn, false, '保存音乐设置'); }
+    });
+    bind('plgMusicReset', function(){
+      var ta = $('plgMusicFolder');
+      if(ta) ta.value = '';
+      var btn = $('plgMusicSave');
+      if(btn) btn.click();
+    });
     var blSl = $('plgBlSlider'), blOut = $('plgBlOut');
     if(blSl){
       blSl.addEventListener('input', function(){ if(blOut) blOut.textContent = blSl.value + '%'; });
