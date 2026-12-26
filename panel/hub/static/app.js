@@ -1166,6 +1166,17 @@
     var on = $('miyinEnabled') && $('miyinEnabled').checked;
     if($('miyinEnabledTxt')) $('miyinEnabledTxt').textContent = on ? '开启' : '关闭';
   }
+  function miyinSyncProviderUi(){
+    var p = ($('miyinProvider') && $('miyinProvider').value) || 'auto';
+    var isFree = (p === 'free');
+    if($('miyinBaseWrap')) $('miyinBaseWrap').style.display = isFree ? 'none' : '';
+    if($('miyinKeyWrap')) $('miyinKeyWrap').style.display = isFree ? 'none' : '';
+    if($('miyinMeta')){
+      if(isFree) $('miyinMeta').textContent = '内置免费源：酷我 / 网易云 / 酷狗（无需服务器和令牌）';
+      else if(miyinCfg && miyinCfg.has_key) $('miyinMeta').textContent = '已保存口令/密钥：' + (miyinCfg.api_key_masked || '已设置') + '（不会明文返回）';
+      else $('miyinMeta').textContent = '尚未保存访问口令 / 设备密钥';
+    }
+  }
   function miyinApplyConfig(cfg){
     miyinCfg = cfg || {};
     if($('miyinEnabled')) $('miyinEnabled').checked = !!miyinCfg.enabled;
@@ -1178,7 +1189,7 @@
       $('miyinKey').value = '';
       $('miyinKey').placeholder = miyinCfg.has_key ? ('已保存 ' + (miyinCfg.api_key_masked || '口令') + '，留空保持不变') : 'qwex 填访问口令（未设可留空）；MiyinMusic 填 myk_ 设备密钥';
     }
-    if($('miyinMeta')) $('miyinMeta').textContent = miyinCfg.has_key ? ('已保存口令/密钥：' + (miyinCfg.api_key_masked || '已设置') + '（不会明文返回）') : '尚未保存访问口令 / 设备密钥';
+    miyinSyncProviderUi();
     miyinSyncEnabledTxt();
   }
   async function miyinLoad(){
@@ -1230,7 +1241,7 @@
       var info = d.info || {};
       var perms = Array.isArray(info.permissions) ? info.permissions.join(', ') : '';
       var plats = Array.isArray(info.platforms) ? info.platforms.join(', ') : '';
-      var pname = info.provider === 'qwex' ? 'qwex/miyin' : (info.provider === 'miyinmusic' ? 'MiyinMusic' : '');
+      var pname = info.provider === 'free' ? '内置免费源' : (info.provider === 'qwex' ? 'qwex/miyin' : (info.provider === 'miyinmusic' ? 'MiyinMusic' : ''));
       var msg = '连接成功' + (pname ? (' · ' + pname) : '') + (info.username ? (' · ' + info.username) : '') + (info.sources != null ? (' · 音源 ' + info.sources + ' 个') : '') + (perms ? (' · 权限 ' + perms) : '') + (plats ? (' · 平台 ' + plats) : '');
       if(info.warning) msg += ' · ' + info.warning;
       miyinSetStatus(msg);
@@ -1239,6 +1250,7 @@
     finally{ if(btn) btn.disabled = false; }
   }
   if($('miyinEnabled')) $('miyinEnabled').addEventListener('change', miyinSyncEnabledTxt);
+  if($('miyinProvider')) $('miyinProvider').addEventListener('change', miyinSyncProviderUi);
   if($('miyinSave')) $('miyinSave').addEventListener('click', miyinSave);
   if($('miyinTest')) $('miyinTest').addEventListener('click', miyinTest);
   if($('miyinClearKey')) $('miyinClearKey').addEventListener('click', async function(){

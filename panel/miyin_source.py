@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 
 import music_store
+import free_source
 
 logger = logging.getLogger("xiaozhi.miyin")
 
@@ -33,7 +34,7 @@ LOCK = threading.RLock()
 PLATFORMS = ("wy", "tx", "kw", "kg", "mg")
 QUALITIES = ("128k", "320k", "flac")
 QWEX_PLATFORMS = ("wy", "kw", "kg", "tx")
-PROVIDERS = ("auto", "qwex", "miyinmusic")
+PROVIDERS = ("auto", "free", "qwex", "miyinmusic")
 RANDOM_WORDS = set(getattr(music_store, "RANDOM_WORDS", set()))
 MAX_DOWNLOAD_BYTES = 35 * 1024 * 1024
 RESOLVE_DEADLINE_SEC = 6.6
@@ -185,7 +186,11 @@ def save_config(update):
 
 def is_enabled():
     cfg = load_config()
-    return bool(cfg.get("enabled") and cfg.get("base_url"))
+    if not cfg.get("enabled"):
+        return False
+    if str(cfg.get("provider") or "auto").lower() == "free":
+        return True
+    return bool(cfg.get("base_url"))
 
 
 def _merge_override(base_cfg, overrides):
@@ -463,7 +468,7 @@ def _probe_qwex_health(cfg, timeout=2.5):
 
 def detect_provider(cfg):
     p = str(cfg.get("provider") or "auto").strip().lower()
-    if p in ("qwex", "miyinmusic"):
+    if p in ("free", "qwex", "miyinmusic"):
         return p
     key = str(cfg.get("api_key") or "")
     base = str(cfg.get("base_url") or "")
@@ -590,6 +595,8 @@ def _qwex_resolve(cfg, q):
 
 def test_connection(overrides=None):
     cfg = _merge_override(load_config(), overrides or {})
+    if detect_provider(cfg) == "free":
+        return free_source.test_connection(cfg)
     if detect_provider(cfg) == "qwex":
         return _qwex_test(cfg)
     key_now = str(cfg.get("api_key") or "")
@@ -736,12 +743,17 @@ def _song_aliases(song):
 def resolve_to_library(query):
     """搜索并解析第一首可播放歌曲，下载转码后加入 HA 歌曲库；失败返回 None。"""
     cfg = load_config()
-    if not (cfg.get("enabled") and cfg.get("base_url")):
+    if not cfg.get("enabled"):
+        return None
+    provider = detect_provider(cfg)
+    if provider == "free":
+        return free_source.resolve_to_library(query, cfg)
+    if not cfg.get("base_url"):
         return None
     q = _clean_query(query)
     if not q or music_store._norm(q) in RANDOM_WORDS:
         return None
-    if detect_provider(cfg) == "qwex":
+    if provider == "qwex":
         return _qwex_resolve(cfg, q)
     if not cfg.get("api_key"):
         return None

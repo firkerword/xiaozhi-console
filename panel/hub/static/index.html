@@ -95,15 +95,15 @@
     </div>
     <div class="card" id="miyinCard">
       <div class="card-head">
-        <h3>在线歌源 · 觅音</h3>
+        <h3>在线歌源</h3>
         <span class="hint">本地歌库未命中时自动在线搜索、解析并缓存转码</span>
         <div class="cfg-fold-tools">
           <button type="button" class="btn sm ghost" id="miyinHelpBtn" title="查看说明" aria-expanded="false">?</button>
           <button type="button" class="btn sm ghost" id="miyinFoldBtn" aria-expanded="false">展开设置</button>
         </div>
       </div>
-      <p class="muted">支持 qwex888/miyin（网页接口，搜歌 + 试听直链）与 MiyinMusic 设备 API。开启后，用户说“唱XX / 来首歌”时先查本地歌曲库，未命中再由 HA 后台调觅音搜索并解析直链，下载后转成 16kHz 单声道 32kbps MP3 缓存；设备端只下载当前这一首。</p>
-      <div id="miyinHelpBox" class="cfg-help">1）qwex888/miyin：地址填 web 直连地址，例如 Docker 映射后的 http://192.168.1.88:18980；口令填觅音「设置 → 访问口令」（未设置口令可留空）。注意要填网页访问口令，不是设置页里的 mcp_ 令牌。飞牛 FPK 的 /app/miyin 入口需要浏览器登录态，HA 后台会被网关拦截，建议使用 Docker 版并映射 18980 端口，或在飞牛上把该端口反代出来。<br>2）MiyinMusic（poouo）：接口类型选 MiyinMusic，地址填 http://192.168.1.88:3000（接口根路径 /api/v1），令牌填 myk_ 设备密钥。<br>3）音质建议 128k 并勾选允许降级；首次在线点歌需要搜索+解析+下载+转码，耗时通常数秒，成功后进入缓存，再点同一首直接命中本地库。令牌只保存在加载项 /data/xiaozhi_miyin.json，接口返回统一打码。</div>
+      <p class="muted">支持内置免费源（酷我 / 网易云 / 酷狗，无需额外服务器）、qwex888/miyin 与 MiyinMusic 设备 API。开启后，用户说“唱XX / 来首歌”时先查本地歌曲库，未命中再由 HA 后台在线搜索并解析直链，下载后转成 16kHz 单声道 32kbps MP3 缓存；设备端只下载当前这一首。</p>
+      <div id="miyinHelpBox" class="cfg-help">1）内置免费源：接口类型选「内置免费源」，不需要地址和令牌，直接由 HA 搜索酷我 / 网易云 / 酷狗公开接口并解析播放直链；部分 VIP 或版权受限歌曲可能只能匹配到翻唱/伴奏。<br>2）qwex888/miyin：地址填 web 直连地址，例如 Docker 映射后的 http://192.168.1.88:18980；口令填觅音「设置 → 访问口令」（未设置口令可留空）。注意要填网页访问口令，不是设置页里的 mcp_ 令牌。飞牛 FPK 的 /app/miyin 入口需要浏览器登录态，HA 后台会被网关拦截，建议使用 Docker 版并映射 18980 端口，或在飞牛上把该端口反代出来。<br>3）MiyinMusic（poouo）：接口类型选 MiyinMusic，地址填 http://192.168.1.88:3000（接口根路径 /api/v1），令牌填 myk_ 设备密钥。<br>4）首次在线点歌需要搜索+解析+下载+转码，耗时通常数秒，成功后进入缓存，再点同一首直接命中本地库。令牌只保存在加载项 /data/xiaozhi_miyin.json，接口返回统一打码。</div>
       <div id="miyinBody" style="display:none">
         <div class="cfg-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <label class="cfg-field">启用在点歌
@@ -111,6 +111,7 @@
           </label>
           <label class="cfg-field">接口类型
             <select id="miyinProvider" class="dev-select">
+              <option value="free">内置免费源（酷我 / 网易云 / 酷狗）</option>
               <option value="auto">自动识别</option>
               <option value="qwex">qwex888/miyin（网页接口）</option>
               <option value="miyinmusic">MiyinMusic 设备 API（myk_）</option>
@@ -126,10 +127,10 @@
               <option value="mg">咪咕 mg（qwex 不支持）</option>
             </select>
           </label>
-          <label class="cfg-field" style="grid-column:1/-1">觅音地址
+          <label class="cfg-field" id="miyinBaseWrap" style="grid-column:1/-1">觅音地址
             <input id="miyinBase" type="text" placeholder="http://192.168.1.88:18980（qwex Docker）或 :3000（MiyinMusic）" autocomplete="off">
           </label>
-          <label class="cfg-field" style="grid-column:1/-1">访问口令 / 设备令牌
+          <label class="cfg-field" id="miyinKeyWrap" style="grid-column:1/-1">访问口令 / 设备令牌
             <input id="miyinKey" type="password" placeholder="qwex 填访问口令（未设可留空）；MiyinMusic 填 myk_ 设备密钥" autocomplete="new-password">
           </label>
           <label class="cfg-field">音质
@@ -527,6 +528,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=52"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>
