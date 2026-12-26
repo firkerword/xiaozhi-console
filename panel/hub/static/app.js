@@ -1326,9 +1326,13 @@
     var box = $('musicFavList');
     if(!box) return;
     var favs = musicSongs.filter(function(s){ return !!s.favorite; });
-    if($('musicFavHint')) $('musicFavHint').textContent = favs.length ? ('共 ' + favs.length + ' 首 · 语音点歌优先') : '暂无收藏';
+    var prevScroll = box.scrollTop || 0;
+    if($('musicFavHint')) $('musicFavHint').textContent = favs.length
+      ? ('共 ' + favs.length + ' 首' + (favs.length > 4 ? ' · 上下滑动查看' : '') + ' · 语音点歌优先')
+      : '暂无收藏';
     if(!favs.length){
       box.innerHTML = '<div class="hint">还没有收藏歌曲。可以在上方搜索后点「收藏」加入。</div>';
+      box.scrollTop = 0;
       return;
     }
     box.innerHTML = favs.map(function(s, i){
@@ -1345,6 +1349,7 @@
         '</div>' +
       '</div>';
     }).join('');
+    box.scrollTop = prevScroll;
     box.querySelectorAll('[data-music-play]').forEach(function(btn){
       btn.addEventListener('click', function(){ musicPlayerRowClick(btn.getAttribute('data-music-play')); });
     });
