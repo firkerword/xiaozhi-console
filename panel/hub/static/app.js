@@ -1169,15 +1169,16 @@
   function miyinApplyConfig(cfg){
     miyinCfg = cfg || {};
     if($('miyinEnabled')) $('miyinEnabled').checked = !!miyinCfg.enabled;
+    if($('miyinProvider')) $('miyinProvider').value = miyinCfg.provider || 'auto';
     if($('miyinBase')) $('miyinBase').value = miyinCfg.base_url || '';
     if($('miyinPlatform')) $('miyinPlatform').value = miyinCfg.platform || 'auto';
     if($('miyinQuality')) $('miyinQuality').value = miyinCfg.quality || '128k';
     if($('miyinFallback')) $('miyinFallback').checked = !!miyinCfg.fallback;
     if($('miyinKey')){
       $('miyinKey').value = '';
-      $('miyinKey').placeholder = miyinCfg.has_key ? ('已保存 ' + (miyinCfg.api_key_masked || '密钥') + '，留空保持不变') : '尚未设置（myk_...）';
+      $('miyinKey').placeholder = miyinCfg.has_key ? ('已保存 ' + (miyinCfg.api_key_masked || '口令') + '，留空保持不变') : 'qwex 填访问口令（未设可留空）；MiyinMusic 填 myk_ 设备密钥';
     }
-    if($('miyinMeta')) $('miyinMeta').textContent = miyinCfg.has_key ? ('已保存设备密钥：' + (miyinCfg.api_key_masked || '已设置') + '（不会明文返回）') : '尚未保存设备密钥';
+    if($('miyinMeta')) $('miyinMeta').textContent = miyinCfg.has_key ? ('已保存口令/密钥：' + (miyinCfg.api_key_masked || '已设置') + '（不会明文返回）') : '尚未保存访问口令 / 设备密钥';
     miyinSyncEnabledTxt();
   }
   async function miyinLoad(){
@@ -1194,6 +1195,7 @@
   function miyinCollectBody(includeSecrets){
     var body = {
       enabled: !!($('miyinEnabled') && $('miyinEnabled').checked),
+      provider: ($('miyinProvider') && $('miyinProvider').value) || 'auto',
       base_url: ($('miyinBase') && $('miyinBase').value || '').trim(),
       platform: ($('miyinPlatform') && $('miyinPlatform').value) || 'auto',
       quality: ($('miyinQuality') && $('miyinQuality').value) || '128k',
@@ -1228,7 +1230,9 @@
       var info = d.info || {};
       var perms = Array.isArray(info.permissions) ? info.permissions.join(', ') : '';
       var plats = Array.isArray(info.platforms) ? info.platforms.join(', ') : '';
-      var msg = '连接成功' + (info.username ? (' · ' + info.username) : '') + (perms ? (' · 权限 ' + perms) : '') + (plats ? (' · 平台 ' + plats) : '');
+      var pname = info.provider === 'qwex' ? 'qwex/miyin' : (info.provider === 'miyinmusic' ? 'MiyinMusic' : '');
+      var msg = '连接成功' + (pname ? (' · ' + pname) : '') + (info.username ? (' · ' + info.username) : '') + (info.sources != null ? (' · 音源 ' + info.sources + ' 个') : '') + (perms ? (' · 权限 ' + perms) : '') + (plats ? (' · 平台 ' + plats) : '');
+      if(info.warning) msg += ' · ' + info.warning;
       miyinSetStatus(msg);
       toast('觅音连接成功');
     }catch(e){ miyinSetStatus('连接失败：' + (e && e.message || e)); toast('觅音连接失败：' + (e && e.message || e)); }

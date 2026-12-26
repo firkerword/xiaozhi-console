@@ -32,6 +32,8 @@ CONFIG_PATH = os.environ.get("XIAOZHI_MIYIN_CONFIG") or os.path.join(
 LOCK = threading.RLock()
 PLATFORMS = ("wy", "tx", "kw", "kg", "mg")
 QUALITIES = ("128k", "320k", "flac")
+QWEX_PLATFORMS = ("wy", "kw", "kg", "tx")
+PROVIDERS = ("auto", "qwex", "miyinmusic")
 RANDOM_WORDS = set(getattr(music_store, "RANDOM_WORDS", set()))
 MAX_DOWNLOAD_BYTES = 35 * 1024 * 1024
 RESOLVE_DEADLINE_SEC = 6.6
@@ -47,6 +49,7 @@ class MiYinError(Exception):
 def _default_config():
     return {
         "enabled": False,
+        "provider": "auto",
         "base_url": "",
         "api_key": "",
         "platform": "auto",
@@ -83,6 +86,9 @@ def load_config():
         if isinstance(data, dict):
             if "enabled" in data:
                 cfg["enabled"] = bool(data.get("enabled"))
+            if "provider" in data:
+                p = str(data.get("provider") or "auto").strip().lower()
+                cfg["provider"] = p if p in PROVIDERS else "auto"
             if "base_url" in data:
                 cfg["base_url"] = str(data.get("base_url") or "").strip().rstrip("/")
             if "api_key" in data:
@@ -109,6 +115,7 @@ def public_config():
     cfg = load_config()
     return {
         "enabled": bool(cfg["enabled"]),
+        "provider": cfg["provider"],
         "base_url": cfg["base_url"],
         "has_key": bool(cfg["api_key"]),
         "api_key_masked": _mask_key(cfg["api_key"]),
@@ -137,6 +144,9 @@ def save_config(update):
         cfg = load_config()
         if "enabled" in update:
             cfg["enabled"] = bool(update.get("enabled"))
+        if "provider" in update:
+            p = str(update.get("provider") or "auto").strip().lower()
+            cfg["provider"] = p if p in PROVIDERS else "auto"
         if "base_url" in update:
             cfg["base_url"] = _validate_base_url(update.get("base_url"))
         if update.get("clear_key"):
@@ -175,13 +185,16 @@ def save_config(update):
 
 def is_enabled():
     cfg = load_config()
-    return bool(cfg.get("enabled") and cfg.get("base_url") and cfg.get("api_key"))
+    return bool(cfg.get("enabled") and cfg.get("base_url"))
 
 
 def _merge_override(base_cfg, overrides):
     cfg = dict(base_cfg)
     if not isinstance(overrides, dict):
         return cfg
+    if "provider" in overrides:
+        p = str(overrides.get("provider") or "auto").strip().lower()
+        cfg["provider"] = p if p in PROVIDERS else "auto"
     if "base_url" in overrides and str(overrides.get("base_url") or "").strip():
         cfg["base_url"] = _validate_base_url(overrides.get("base_url"))
     if "api_key" in overrides and str(overrides.get("api_key") or "").strip():
@@ -205,6 +218,7 @@ def _redact(text, cfg):
     if key:
         out = out.replace(key, "***")
     out = re.sub(r"myk_[A-Za-z0-9_\-]+", "myk_***", out)
+    out = re.sub(r"mcp_[A-Za-z0-9_\-]+", "mcp_***", out)
     return out
 
 
@@ -288,8 +302,295 @@ def _http(cfg, method, path, body=None, timeout=10.0):
     return obj if isinstance(obj, dict) else {}
 
 
+# ---------------------------------------------------------------------------
+# qwex888/miyin（Nuxt 版觅音，默认端口 18980）Web API 适配
+#   POST /api/auth/login {"token": AUTH_TOKEN} -> miyin_session cookie
+#   POST /api/search {"platform", "keyword", "page"}
+#   POST /api/preview {"platform", "musicInfo", "quality", "sourceId"?} -> {url}
+# ---------------------------------------------------------------------------
+
+def _qwex_base(cfg):
+    b = str(cfg.get("base_url") or "").strip().rstrip("/")
+    for suffix in ("/api/mcp", "/api/health", "/api/search", "/api/preview", "/api/auth/login", "/api"):
+        if b.endswith(suffix):
+            b = b[:-len(suffix)].rstrip("/")
+            break
+    return b
+
+
+def _qwex_raw(cfg, method, path, body=None, timeout=10.0, cookie=None):
+    if not cfg.get("base_url"):
+        raise MiYinError("尚未配置觅音地址")
+    url = _qwex_base(cfg) + path
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "xiaozhi-console/1.0",
+    }
+    if cookie:
+        headers["Cookie"] = "miyin_session=" + cookie
+    data = None
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    status = 0
+    ctype = ""
+    resp_headers = None
+    raw = b""
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200) or 200
+            ctype = str(resp.headers.get("Content-Type") or "").lower()
+            resp_headers = resp.headers
+            raw = resp.read()
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        msg = ""
+        try:
+            obj = json.loads(raw.decode("utf-8", "replace"))
+            if isinstance(obj, dict):
+                msg = str(obj.get("statusMessage") or obj.get("message") or "")
+                err = obj.get("error")
+                if not msg and isinstance(err, dict):
+                    msg = str(err.get("message") or "")
+                elif not msg and isinstance(err, str):
+                    msg = err
+        except Exception:
+            pass
+        if not msg:
+            txt = re.sub(r"\s+", " ", raw.decode("utf-8", "replace")).strip()
+            if txt and len(txt) <= 120 and "<html" not in txt[:80].lower():
+                msg = txt
+        if not msg:
+            msg = "觅音接口 HTTP %d" % e.code
+        raise MiYinError(_redact(msg, cfg), status=e.code)
+    except Exception as e:
+        raise MiYinError(_redact("连接觅音失败：%s" % e, cfg))
+    return status, raw, ctype, resp_headers
+
+
+def _qwex_json(cfg, method, path, body=None, timeout=10.0, cookie=None):
+    status, raw, ctype, headers = _qwex_raw(cfg, method, path, body, timeout, cookie)
+    try:
+        obj = json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        text = raw.decode("utf-8", "replace")
+        snippet = re.sub(r"\s+", " ", _redact(text, cfg)).strip()
+        low = text[:600].lower()
+        if "<html" in low or "<!doctype" in low or "text/html" in ctype:
+            msg = ("觅音地址返回了网页而不是接口（HTTP %d）；请填写觅音服务直连地址"
+                   "（qwex/miyin Docker 默认 http://192.168.1.88:18980），不要填飞牛应用网关 /app/miyin" % status)
+        elif "invalid token" in snippet.lower():
+            msg = ("飞牛应用网关返回 invalid token，HA 后台不能直接访问 /app/miyin；"
+                   "请改用觅音 Docker 直连端口（如 http://192.168.1.88:18980）或飞牛反向代理直连地址")
+        elif snippet:
+            msg = "觅音接口返回非 JSON 内容：%s（HTTP %d）" % (snippet[:120], status)
+        else:
+            msg = "觅音返回的不是 JSON（HTTP %d）" % status
+        raise MiYinError(msg)
+    if isinstance(obj, dict) and obj.get("error") and not obj.get("jsonrpc"):
+        err = obj.get("error")
+        if isinstance(err, dict):
+            raise MiYinError(_redact(str(err.get("message") or "觅音返回错误"), cfg),
+                             code=str(err.get("code") or ""))
+        raise MiYinError(_redact(str(err), cfg))
+    return obj if isinstance(obj, dict) else {}
+
+
+def _qwex_login(cfg, timeout=4.0):
+    key = str(cfg.get("api_key") or "").strip()
+    if not key:
+        return ""
+    try:
+        status, raw, ctype, headers = _qwex_raw(
+            cfg, "POST", "/api/auth/login", {"token": key}, timeout=timeout)
+    except MiYinError as e:
+        m = str(e)
+        if "未启用口令" in m or "未启用" in m:
+            return ""
+        if "口令错误" in m or e.status == 401:
+            raise MiYinError("觅音访问口令不正确（请填觅音设置页的访问口令，不是 mcp_ 令牌）")
+        raise
+    cookie = ""
+    if headers is not None:
+        try:
+            vals = headers.get_all("Set-Cookie") or []
+        except Exception:
+            vals = []
+        for v in vals:
+            m = re.search(r"miyin_session=([^;,\s]+)", v)
+            if m:
+                cookie = m.group(1)
+                break
+    return cookie
+
+
+def _qwex_platforms_for(cfg):
+    p = str(cfg.get("platform") or "auto").lower()
+    if p in QWEX_PLATFORMS:
+        return [p]
+    return list(QWEX_PLATFORMS)
+
+
+def _qwex_quality_ladder(cfg):
+    q = str(cfg.get("quality") or "128k").lower()
+    fb = bool(cfg.get("fallback", True))
+    if q == "flac":
+        seq = ["flac", "320k", "128k"]
+    elif q == "320k":
+        seq = ["320k", "128k"]
+    elif q == "flac24bit":
+        seq = ["flac24bit", "flac", "320k", "128k"]
+    else:
+        seq = ["128k"]
+    return seq if fb else seq[:1]
+
+
+def _probe_qwex_health(cfg, timeout=2.5):
+    if not cfg.get("base_url"):
+        return False
+    try:
+        status, raw, ctype, headers = _qwex_raw(cfg, "GET", "/api/health", timeout=timeout)
+        obj = json.loads(raw.decode("utf-8", "replace"))
+        if isinstance(obj, dict) and (obj.get("service") == "miyin" or
+                                      (obj.get("ok") is True and "memory" in obj)):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def detect_provider(cfg):
+    p = str(cfg.get("provider") or "auto").strip().lower()
+    if p in ("qwex", "miyinmusic"):
+        return p
+    key = str(cfg.get("api_key") or "")
+    base = str(cfg.get("base_url") or "")
+    if key.startswith("myk_"):
+        return "miyinmusic"
+    if _probe_qwex_health(cfg):
+        return "qwex"
+    if key.startswith("mcp_") or "/app/miyin" in base.lower():
+        return "qwex"
+    return "miyinmusic"
+
+
+def _qwex_test(cfg):
+    health = _qwex_json(cfg, "GET", "/api/health", timeout=6.0)
+    if not (health.get("ok") is True or health.get("service") == "miyin"):
+        raise MiYinError("该地址不是 qwex/miyin 觅音服务")
+    cookie = _qwex_login(cfg, timeout=5.0)
+    try:
+        me = _qwex_json(cfg, "GET", "/api/auth/me", timeout=6.0, cookie=cookie)
+    except MiYinError as e:
+        if e.status == 401:
+            raise MiYinError("觅音需要访问口令：请填写觅音设置页的访问口令（未设置口令则留空）")
+        raise
+    sources = []
+    warning = ""
+    try:
+        src = _qwex_json(cfg, "GET", "/api/sources", timeout=6.0, cookie=cookie)
+        items = src.get("items") or []
+        sources = [x for x in items if isinstance(x, dict)]
+    except Exception as e:
+        logger.info("qwex /api/sources failed: %s", _redact(str(e), cfg))
+    if not sources:
+        warning = "觅音尚未导入可用洛雪音源，在线点歌会失败；请先在觅音「音源管理」导入音源"
+    return {
+        "ok": True,
+        "provider": "qwex",
+        "base_url": cfg.get("base_url", ""),
+        "username": str(me.get("user") or ""),
+        "role": str(me.get("user") or ""),
+        "permissions": ["search", "preview"],
+        "platforms": list(QWEX_PLATFORMS),
+        "qualities": list(QUALITIES),
+        "sources": len(sources),
+        "warning": warning,
+        "media_url_mode": "direct",
+    }
+
+
+def _qwex_resolve(cfg, q):
+    deadline = time.time() + RESOLVE_DEADLINE_SEC
+    last_err = None
+    try:
+        cookie = _qwex_login(cfg, timeout=min(4.0, max(1.0, deadline - time.time())))
+    except Exception as e:
+        logger.warning("miyin qwex login failed: %s", _redact(str(e), cfg))
+        return None
+    for platform in _qwex_platforms_for(cfg):
+        if time.time() >= deadline:
+            break
+        try:
+            res = _qwex_json(cfg, "POST", "/api/search",
+                             {"platform": platform, "keyword": q[:100], "page": 1},
+                             timeout=min(5.0, max(1.0, deadline - time.time())), cookie=cookie)
+            items = res.get("items") or []
+        except Exception as e:
+            last_err = e
+            continue
+        for item in items[:4]:
+            if not isinstance(item, dict):
+                continue
+            dur = _song_duration(item)
+            if dur and dur < 15:
+                continue
+            song_platform = str(item.get("platform") or platform)
+            music_info = item.get("musicInfo") if isinstance(item.get("musicInfo"), dict) else item
+            for quality in _qwex_quality_ladder(cfg):
+                if time.time() >= deadline:
+                    break
+                body = {"platform": song_platform, "musicInfo": music_info, "quality": quality}
+                if item.get("sourceId"):
+                    body["sourceId"] = item.get("sourceId")
+                try:
+                    media = _qwex_json(cfg, "POST", "/api/preview", body,
+                                       timeout=min(8.0, max(1.0, deadline - time.time() + 1.5)),
+                                       cookie=cookie)
+                except Exception as e:
+                    last_err = e
+                    continue
+                url = media.get("url")
+                if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+                    last_err = MiYinError("觅音未返回播放直链")
+                    continue
+                try:
+                    data = _download_source(url, cfg, timeout=min(16.0, max(2.0, deadline - time.time() + 4.0)))
+                    name = str(item.get("title") or item.get("name") or q).strip() or q
+                    aliases = _song_aliases(item)
+                    title = music_store._sanitize_title(name) or q[:80]
+                    entry = music_store.add_song(
+                        "miyin_%s%s" % (song_platform, _detect_ext(data)), data,
+                        title=title, aliases=aliases,
+                        extra={
+                            "source": "miyin",
+                            "miyin_provider": "qwex",
+                            "miyin_platform": song_platform,
+                            "miyin_song_name": name[:120],
+                            "miyin_singer": str(item.get("artist") or item.get("singer") or "")[:120],
+                            "miyin_quality": str(media.get("quality") or quality or ""),
+                        },
+                    )
+                    try:
+                        music_store.prune_online(int(cfg.get("cache_max") or 20))
+                    except Exception:
+                        pass
+                    logger.info("miyin qwex resolve ok: %s (%s/%s) id=%s", title, song_platform,
+                                media.get("quality") or quality, entry.get("id"))
+                    return entry
+                except Exception as e:
+                    last_err = e
+                    continue
+    if last_err:
+        logger.warning("miyin qwex resolve failed q=%r: %s", q, _redact(str(last_err), cfg))
+    return None
+
+
 def test_connection(overrides=None):
     cfg = _merge_override(load_config(), overrides or {})
+    if detect_provider(cfg) == "qwex":
+        return _qwex_test(cfg)
     caps = _http(cfg, "GET", "/capabilities", timeout=8.0)
     me = {}
     try:
@@ -320,6 +621,7 @@ def test_connection(overrides=None):
         qualities = list(qualities.keys())
     return {
         "ok": True,
+        "provider": "miyinmusic",
         "base_url": cfg.get("base_url", ""),
         "username": str(user.get("username") or me.get("username") or ""),
         "role": str(user.get("role") or me.get("role") or ""),
@@ -417,7 +719,7 @@ def _platforms_for(cfg):
 
 
 def _song_aliases(song):
-    name = str(song.get("name") or "").strip()
+    name = str(song.get("name") or song.get("title") or "").strip()
     singer = str(song.get("singer") or song.get("artist") or "").strip()
     arr = []
     for x in (singer, (name + " " + singer).strip(), (singer + " " + name).strip()):
@@ -429,10 +731,14 @@ def _song_aliases(song):
 def resolve_to_library(query):
     """搜索并解析第一首可播放歌曲，下载转码后加入 HA 歌曲库；失败返回 None。"""
     cfg = load_config()
-    if not (cfg.get("enabled") and cfg.get("base_url") and cfg.get("api_key")):
+    if not (cfg.get("enabled") and cfg.get("base_url")):
         return None
     q = _clean_query(query)
     if not q or music_store._norm(q) in RANDOM_WORDS:
+        return None
+    if detect_provider(cfg) == "qwex":
+        return _qwex_resolve(cfg, q)
+    if not cfg.get("api_key"):
         return None
     deadline = time.time() + RESOLVE_DEADLINE_SEC
     last_err = None
