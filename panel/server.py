@@ -418,6 +418,22 @@ def _api_music_favorite_add(handler, xwebd, body, query):
     return {"ok": True, "song": song}
 
 
+@_api_route("POST", "/api/music/favorite/import")
+def _api_music_favorite_import(handler, xwebd, body, query):
+    q = (body or {}).get("query", "") if isinstance(body, dict) else ""
+    q = str(q or "").strip()
+    if not q:
+        return {"ok": False, "error": "歌单行内容为空"}, 400
+    try:
+        info = miyin_source.import_favorite(q)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}, 400
+    except Exception as e:
+        logger.warning("music favorite import failed q=%r: %s", q[:80], e)
+        return {"ok": False, "error": str(e)[:160]}, 502
+    return {"ok": True, **(info if isinstance(info, dict) else {"song": info})}
+
+
 @_api_route("POST", "/api/music/favorite/remove")
 def _api_music_favorite_remove(handler, xwebd, body, query):
     sid = (body or {}).get("id", "") if isinstance(body, dict) else ""

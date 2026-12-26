@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 
@@ -138,6 +138,17 @@
       <div id="musicSearchResult" class="music-search-result"><span class="hint">输入歌名搜索，点「收藏」即可加入收藏夹</span></div>
       <div class="music-fav-head"><b>收藏夹</b><span class="hint" id="musicFavHint">暂无收藏</span></div>
       <div id="musicFavList" class="music-list"><div class="hint">还没有收藏歌曲。可以在上方搜索后点「收藏」加入。</div></div>
+      <div class="music-import-box">
+        <div class="music-import-head"><b>歌单导入</b><span class="hint">每行一首（歌名 或 歌名 - 歌手），支持粘贴或 .txt / .m3u / .m3u8 文件，最多 100 首</span></div>
+        <input id="musicImportFile" class="music-import-file" type="file" accept=".txt,.m3u,.m3u8,text/plain">
+        <textarea id="musicImportText" rows="3" placeholder="慢品人间烟火气 - 林知微&#10;晴天 周杰伦"></textarea>
+        <div class="music-import-actions">
+          <button class="btn primary sm" id="musicImportBtn" type="button">开始导入收藏</button>
+          <button class="btn sm ghost" id="musicImportStop" type="button" hidden>停止导入</button>
+          <span id="musicImportStatus" class="hint"></span>
+        </div>
+        <div id="musicImportResult" class="music-import-result"></div>
+      </div>
     </div>
 
     <div class="card music-card">
@@ -599,6 +610,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=52"></script>
-<script src="app.js?v=34"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>

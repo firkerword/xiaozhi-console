@@ -1069,6 +1069,8 @@
   var musicSearching = false;
   var musicFavBusy = '';
   var musicSearchDone = false;
+  var musicImporting = false;
+  var musicImportStop = false;
   function musicFmtSize(n){
     n = Number(n || 0);
     if(n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + ' MB';
@@ -1419,6 +1421,119 @@
       toast('取消收藏失败：' + (e && e.message || e));
     }
   }
+  function musicImportParse(text){
+    var raw = String(text || '').replace(/\r/g, '').split('\n');
+    var out = [], pending = '', seen = {};
+    function pushLine(v){
+      v = String(v || '').trim();
+      if(!v) return;
+      var k = v.toLowerCase().replace(/\s+/g, ' ');
+      if(!seen[k]){ seen[k] = 1; out.push(v); }
+    }
+    raw.forEach(function(line){
+      line = line.trim();
+      if(!line) return;
+      if(line.indexOf('#EXTINF:') === 0){
+        var comma = line.indexOf(',');
+        if(comma >= 0){
+          var info = line.slice(comma + 1).trim();
+          if(info) pending = info;
+        }
+        return;
+      }
+      if(line.charAt(0) === '#') return;
+      if(/^https?:\/\//i.test(line) || /\.(mp3|wav|flac|m4a|ogg|aac|opus)(\?|$)/i.test(line)){
+        if(pending){ pushLine(pending); pending = ''; }
+        else {
+          var base = line.split(/[\\/]/).pop().split('?')[0].replace(/\.[^.]+$/, '');
+          try{ base = decodeURIComponent(base); }catch(e){}
+          if(base) pushLine(base);
+        }
+        return;
+      }
+      if(pending){ pushLine(pending); pending = ''; }
+      else pushLine(line);
+    });
+    if(pending) pushLine(pending);
+    return out.slice(0, 100);
+  }
+  function musicImportFileRead(){
+    var input = $('musicImportFile');
+    var file = input && input.files && input.files[0];
+    if(!file) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      var buf = reader.result || new ArrayBuffer(0);
+      var text = '';
+      try{ text = new TextDecoder('utf-8', {fatal:false}).decode(buf); }catch(e){ text = ''; }
+      if(!text || text.indexOf('\uFFFD') >= 0){
+        try{
+          var g = new TextDecoder('gbk').decode(buf);
+          if(g.indexOf('\uFFFD') < 0 || !text) text = g;
+        }catch(e){}
+      }
+      var lines = musicImportParse(text);
+      if($('musicImportText')) $('musicImportText').value = lines.join('\n');
+      if($('musicImportStatus')) $('musicImportStatus').textContent = lines.length ? ('已读取 ' + lines.length + ' 首，点击「开始导入收藏」') : '文件里没有可识别的歌曲';
+      if($('musicImportResult')) $('musicImportResult').innerHTML = '';
+    };
+    reader.readAsArrayBuffer(file);
+  }
+  function musicImportRenderResults(results){
+    var box = $('musicImportResult');
+    if(!box) return;
+    box.innerHTML = results.map(function(x){
+      if(x.ok){
+        return '<div class="music-import-ok">✓ ' + esc(x.query) + ' → 已收藏《' + esc(x.title || '') + '》' + (x.already ? '（已存在）' : '') + '</div>';
+      }
+      return '<div class="music-import-fail">✗ ' + esc(x.query) + '：' + esc(x.error || '失败') + '</div>';
+    }).join('');
+  }
+  async function musicImportStart(){
+    if(musicImporting) return;
+    var lines = musicImportParse(($('musicImportText') && $('musicImportText').value) || '');
+    if(!lines.length){ toast('请粘贴歌单或选择 .txt / .m3u / .m3u8 文件'); return; }
+    if($('musicImportText')) $('musicImportText').value = lines.join('\n');
+    musicImporting = true;
+    musicImportStop = false;
+    var btn = $('musicImportBtn'), stopBtn = $('musicImportStop'), status = $('musicImportStatus');
+    if(btn) btn.disabled = true;
+    if(stopBtn){ stopBtn.hidden = false; stopBtn.disabled = false; }
+    var ok = 0, already = 0, fail = 0, results = [], stopped = false;
+    var box = $('musicImportResult');
+    if(box) box.innerHTML = '';
+    try{
+      for(var i = 0; i < lines.length; i++){
+        if(musicImportStop){ stopped = true; break; }
+        var line = lines[i];
+        if(status) status.textContent = '正在导入 ' + (i + 1) + '/' + lines.length + '：' + line;
+        try{
+          var r = await api('panel/api/music/favorite/import', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({query: line})});
+          var d = r.data || {};
+          if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+          var song = d.song || {};
+          results.push({ok:true, query:line, title:song.title || line, already:!!d.already});
+          if(d.already) already++; else ok++;
+        }catch(e){
+          results.push({ok:false, query:line, error:(e && e.message || String(e))});
+          fail++;
+        }
+        musicImportRenderResults(results);
+        if(status) status.textContent = '已处理 ' + (i + 1) + '/' + lines.length + '：成功 ' + ok + '，已存在 ' + already + '，失败 ' + fail;
+      }
+      if(status){
+        if(stopped) status.textContent = '已停止：成功 ' + ok + '，已存在 ' + already + '，失败 ' + fail + '，未处理 ' + (lines.length - ok - already - fail);
+        else status.textContent = '导入完成：成功 ' + ok + '，已存在 ' + already + '，失败 ' + fail;
+      }
+      toast('歌单导入完成：新增 ' + ok + ' 首，失败 ' + fail + ' 首');
+      await musicRefresh(false);
+    }finally{
+      musicImporting = false;
+      musicImportStop = false;
+      if(btn) btn.disabled = false;
+      if(stopBtn){ stopBtn.hidden = true; stopBtn.disabled = false; }
+    }
+  }
   function renderMusicList(){
     var box = $('musicList');
     if(!box) return;
@@ -1517,6 +1632,13 @@
   musicPlayerInit();
   if($('musicSearchBtn')) $('musicSearchBtn').addEventListener('click', musicSearch);
   if($('musicSearchInput')) $('musicSearchInput').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); musicSearch(); } });
+  if($('musicImportFile')) $('musicImportFile').addEventListener('change', musicImportFileRead);
+  if($('musicImportBtn')) $('musicImportBtn').addEventListener('click', musicImportStart);
+  if($('musicImportStop')) $('musicImportStop').addEventListener('click', function(){
+    musicImportStop = true;
+    this.disabled = true;
+    if($('musicImportStatus')) $('musicImportStatus').textContent = '正在停止，等待当前歌曲处理完…';
+  });
   if($('btnMusicUpload')) $('btnMusicUpload').addEventListener('click', musicUpload);
   if($('btnMusicRefresh')) $('btnMusicRefresh').addEventListener('click', function(){ musicRefresh(true); });
 

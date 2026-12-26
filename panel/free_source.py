@@ -389,9 +389,9 @@ def _rank_candidates_relaxed(query, songs):
         ratio = matched / float(len(qn))
         lcs = _lcs_len(qn, tn)
         need = len(qn) - 2 if len(qn) >= 5 else len(qn) - 1
-        if matched < need and lcs < min(4, len(qn)):
+        if ratio < 0.6:
             continue
-        if ratio < 0.6 and lcs < min(4, len(qn)):
+        if matched < need and lcs < min(4, len(qn)):
             continue
         score = ratio * 100 + lcs * 12
         if qn in tn:
@@ -722,6 +722,47 @@ def favorite_candidate(candidate, cfg=None):
         },
     )
     return entry
+
+
+def import_favorite(query, cfg=None):
+    """导入歌单中的单行（歌名 或 歌名 - 歌手）：搜索最佳匹配并加入收藏。"""
+    cfg = cfg or {}
+    q = _clean_query(query)
+    if not q:
+        raise ValueError("歌单行内容为空")
+    # 先看是否已收藏（支持“歌名 - 歌手”或别名）
+    clean_tokens = [x.strip() for x in re.split(r"\s*[-–—]\s*", q) if x.strip()]
+    if clean_tokens:
+        for t in clean_tokens:
+            existing = music_store.find_matching(t)
+            if existing and existing.get("favorite"):
+                return {"song": existing, "already": True}
+    info = search_candidates(q, cfg, limit=8)
+    results = info.get("results") or []
+    if not results:
+        raise FreeSourceError("没有找到匹配的歌曲")
+    ranked = _rank_candidates(q, results)
+    if not ranked:
+        ranked = _rank_candidates_relaxed(q, results)
+    if not ranked:
+        raise FreeSourceError("没有找到相关性足够高的歌曲")
+    last_err = None
+    for c in ranked[:3]:
+        title = str(c.get("title") or "").strip()
+        artist = str(c.get("artist") or "").strip()
+        existing = music_store.find_matching(title, artist)
+        if existing and existing.get("favorite"):
+            return {"song": existing, "already": True}
+        try:
+            entry = favorite_candidate(c, cfg)
+            if entry:
+                return {"song": entry, "already": False}
+        except Exception as e:
+            last_err = e
+            continue
+    if last_err:
+        raise FreeSourceError("解析或下载失败：%s" % str(last_err)[:120])
+    raise FreeSourceError("收藏失败")
 
 
 def probe(query, cfg=None):

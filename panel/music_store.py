@@ -159,9 +159,9 @@ def _fuzzy_match_score(song, q):
         ratio = matched / float(len(nq))
         lcs = _lcs_len(nq, nt)
         need = len(nq) - 2 if len(nq) >= 5 else len(nq) - 1
-        if matched < need and lcs < min(4, len(nq)):
+        if ratio < 0.6:
             continue
-        if ratio < 0.6 and lcs < min(4, len(nq)):
+        if matched < need and lcs < min(4, len(nq)):
             continue
         score = int(40 + ratio * 30 + lcs * 3)
         if score > best:

@@ -875,3 +875,8 @@ def search_candidates(query):
 def favorite_candidate(candidate):
     cfg = load_config()
     return free_source.favorite_candidate(candidate, cfg)
+
+
+def import_favorite(query):
+    cfg = load_config()
+    return free_source.import_favorite(query, cfg)
