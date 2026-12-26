@@ -606,6 +606,13 @@ html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
   .music-tip-row{flex-direction:column;gap:2px}
   .music-tip-row b{flex:none}
 }
+html[data-theme="light"] .cfg-panel{background:#f8fbff;border-color:var(--line-soft)}
+html[data-theme="light"] .cfg-sub{background:#f1f7ff;border-color:var(--line-soft)}
+html[data-theme="light"] .cfg-toggle{background:#ffffff;border-color:var(--line)}
+html[data-theme="light"] .cfg-toggle:hover{border-color:var(--accent)}
+html[data-theme="light"] .music-upload-row,
+html[data-theme="light"] .music-provider-hint,
+html[data-theme="light"] .music-tip{background:#f7faff;border-color:var(--line-soft)}
 
 /* ---------- 时钟设置清爽布局 ---------- */
 .clock-form{display:flex;flex-direction:column;gap:14px}
