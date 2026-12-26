@@ -582,6 +582,31 @@ html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
 .music-row audio{height:32px;max-width:100%;margin-top:6px}
 .music-actions{flex:0 0 auto}
 
+/* ---------- 歌曲页整洁布局 ---------- */
+.music-card{display:flex;flex-direction:column;gap:10px}
+.music-desc{margin:0;line-height:1.7;font-size:12.5px}
+.music-upload-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:2px 0 0;padding:10px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(10,18,32,.28)}
+.music-upload-row input[type=file]{flex:1 1 220px;min-width:0;font-size:12.5px}
+.music-status{flex:1 0 100%;min-height:16px}
+.music-list{margin-top:2px}
+.music-source-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.music-provider-hint{display:block;padding:8px 10px;border-radius:9px;background:rgba(10,18,32,.28);border:1px dashed var(--line-soft);font-size:12px;line-height:1.65;color:var(--dim)}
+.music-source-actions{display:flex;flex-direction:column;gap:8px;margin-top:2px}
+.music-source-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.music-source-buttons .btn{width:auto;min-width:0;padding:7px 14px}
+.music-source-status{min-height:18px;line-height:1.65;word-break:break-word}
+.music-source-status:empty{display:none}
+#miyinMeta{line-height:1.6}
+.music-tip{display:flex;flex-direction:column;gap:6px;padding:10px 14px;border:1px dashed var(--line-soft);border-radius:12px;background:rgba(10,18,32,.22);font-size:12px;color:var(--dim);line-height:1.65}
+.music-tip-row{display:flex;gap:10px;align-items:flex-start}
+.music-tip-row b{flex:0 0 88px;color:var(--txt);font-weight:700}
+.music-tip-row span{min-width:0}
+@media (max-width:680px){
+  .music-source-grid{grid-template-columns:1fr}
+  .music-tip-row{flex-direction:column;gap:2px}
+  .music-tip-row b{flex:none}
+}
+
 /* ---------- 时钟设置清爽布局 ---------- */
 .clock-form{display:flex;flex-direction:column;gap:14px}
 .cfg-panel{background:rgba(10,18,32,.42);border:1px solid var(--line-soft);border-radius:14px;padding:14px}

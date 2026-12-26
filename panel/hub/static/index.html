@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
@@ -82,81 +82,82 @@
 
   <!-- ==================== 歌曲 / 唱歌 ==================== -->
   <section class="view" id="view-music" role="tabpanel" aria-labelledby="tab-music" hidden>
-    <div class="card">
-      <div class="card-head"><h3>唱歌歌曲库</h3><span class="hint">HAOS 存歌，智伴按需只下载当前一首</span></div>
-      <p class="muted">上传 MP3/WAV 等音频后，服务端会自动转成设备友好的 16kHz 单声道 32kbps MP3（体积小、解码压力低）。语音对话中用户说“唱首歌 / 唱XX / 来首歌”时，智伴调用设备工具 <code>self.sing_song</code> 从 HA 拉取并播放真实演唱音频；“会唱哪些歌”由 <code>self.song_list</code> 查询。歌曲保存在 HA 加载项 <code>/data/xiaozhi_music/</code>，不占设备存储。</p>
+    <div class="card music-card">
+      <div class="card-head">
+        <h3>歌曲库</h3>
+        <span class="hint">保存在 HA 加载项 /data/xiaozhi_music/，智伴按需只下载当前一首</span>
+      </div>
+      <p class="muted music-desc">上传音频后自动转成设备友好的 16kHz 单声道 32kbps MP3；语音说“唱首歌 / 唱XX / 来首歌”时，智伴通过设备工具 <code>self.sing_song</code> 拉取并播放，<code>self.song_list</code> 查询歌单。</p>
       <div class="music-upload-row">
         <input id="musicFiles" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.aac,.opus" multiple>
         <button class="btn primary" id="btnMusicUpload" type="button">上传歌曲</button>
         <button class="btn" id="btnMusicRefresh" type="button">刷新列表</button>
+        <span id="musicStatus" class="hint music-status"></span>
       </div>
-      <div id="musicStatus" class="hint"></div>
       <div id="musicList" class="music-list"><div class="hint">正在加载歌曲列表…</div></div>
     </div>
-    <div class="card" id="miyinCard">
+
+    <div class="card music-card" id="miyinCard">
       <div class="card-head">
         <h3>在线歌源</h3>
-        <span class="hint">本地歌库未命中时自动在线搜索、解析并缓存转码</span>
-        <div class="cfg-fold-tools">
-          <button type="button" class="btn sm ghost" id="miyinHelpBtn" title="查看说明" aria-expanded="false">?</button>
-          <button type="button" class="btn sm ghost" id="miyinFoldBtn" aria-expanded="false">展开设置</button>
+        <span class="hint">本地歌曲未命中时自动在线搜索、解析并缓存转码</span>
+      </div>
+      <div class="music-source-grid">
+        <label class="cfg-field">启用在点歌
+          <span class="cfg-switch-line"><span id="miyinEnabledTxt">关闭</span><input id="miyinEnabled" class="dev-switch" type="checkbox"></span>
+        </label>
+        <label class="cfg-field">接口类型
+          <select id="miyinProvider" class="dev-select">
+            <option value="free">内置免费源（酷我 / 网易云 / 酷狗）</option>
+            <option value="auto">自动识别</option>
+            <option value="qwex">qwex888/miyin（网页接口）</option>
+            <option value="miyinmusic">MiyinMusic 设备 API（myk_）</option>
+          </select>
+        </label>
+        <label class="cfg-field">默认平台
+          <select id="miyinPlatform" class="dev-select">
+            <option value="auto">自动（按平台依次尝试）</option>
+            <option value="wy">网易云 wy</option>
+            <option value="tx">QQ 音乐 tx</option>
+            <option value="kw">酷我 kw</option>
+            <option value="kg">酷狗 kg</option>
+            <option value="mg">咪咕 mg（部分接口不支持）</option>
+          </select>
+        </label>
+        <label class="cfg-field">音质
+          <select id="miyinQuality" class="dev-select">
+            <option value="128k">标准 128k（推荐）</option>
+            <option value="320k">高品质 320k</option>
+            <option value="flac">无损 flac（需服务端转码）</option>
+          </select>
+        </label>
+        <label class="cfg-field" id="miyinBaseWrap" style="grid-column:1/-1">觅音地址
+          <input id="miyinBase" type="text" placeholder="http://192.168.1.88:18980（qwex Docker）或 :3000（MiyinMusic）" autocomplete="off">
+        </label>
+        <label class="cfg-field" id="miyinKeyWrap" style="grid-column:1/-1">访问口令 / 设备令牌
+          <input id="miyinKey" type="password" placeholder="qwex 填访问口令（未设可留空）；MiyinMusic 填 myk_ 设备密钥" autocomplete="new-password">
+        </label>
+        <label class="cfg-field">允许向下尝试音质
+          <span class="cfg-switch-line"><span>当前音质不可用时自动降级</span><input id="miyinFallback" class="dev-switch" type="checkbox" checked></span>
+        </label>
+        <div class="cfg-field" style="grid-column:1/-1">
+          <span id="miyinProviderHint" class="music-provider-hint"></span>
         </div>
       </div>
-      <p class="muted">支持内置免费源（酷我 / 网易云 / 酷狗，无需额外服务器）、qwex888/miyin 与 MiyinMusic 设备 API。开启后，用户说“唱XX / 来首歌”时先查本地歌曲库，未命中再由 HA 后台在线搜索并解析直链，下载后转成 16kHz 单声道 32kbps MP3 缓存；设备端只下载当前这一首。</p>
-      <div id="miyinHelpBox" class="cfg-help">1）内置免费源：接口类型选「内置免费源」，不需要地址和令牌，直接由 HA 搜索酷我 / 网易云 / 酷狗公开接口并解析播放直链；部分 VIP 或版权受限歌曲可能只能匹配到翻唱/伴奏。<br>2）qwex888/miyin：地址填 web 直连地址，例如 Docker 映射后的 http://192.168.1.88:18980；口令填觅音「设置 → 访问口令」（未设置口令可留空）。注意要填网页访问口令，不是设置页里的 mcp_ 令牌。飞牛 FPK 的 /app/miyin 入口需要浏览器登录态，HA 后台会被网关拦截，建议使用 Docker 版并映射 18980 端口，或在飞牛上把该端口反代出来。<br>3）MiyinMusic（poouo）：接口类型选 MiyinMusic，地址填 http://192.168.1.88:3000（接口根路径 /api/v1），令牌填 myk_ 设备密钥。<br>4）首次在线点歌需要搜索+解析+下载+转码，耗时通常数秒，成功后进入缓存，再点同一首直接命中本地库。令牌只保存在加载项 /data/xiaozhi_miyin.json，接口返回统一打码。</div>
-      <div id="miyinBody" style="display:none">
-        <div class="cfg-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-          <label class="cfg-field">启用在点歌
-            <span class="cfg-switch-line"><span id="miyinEnabledTxt">关闭</span><input id="miyinEnabled" class="dev-switch" type="checkbox"></span>
-          </label>
-          <label class="cfg-field">接口类型
-            <select id="miyinProvider" class="dev-select">
-              <option value="free">内置免费源（酷我 / 网易云 / 酷狗）</option>
-              <option value="auto">自动识别</option>
-              <option value="qwex">qwex888/miyin（网页接口）</option>
-              <option value="miyinmusic">MiyinMusic 设备 API（myk_）</option>
-            </select>
-          </label>
-          <label class="cfg-field">默认平台
-            <select id="miyinPlatform" class="dev-select">
-              <option value="auto">自动（按平台依次尝试）</option>
-              <option value="wy">网易云 wy</option>
-              <option value="tx">QQ 音乐 tx</option>
-              <option value="kw">酷我 kw</option>
-              <option value="kg">酷狗 kg</option>
-              <option value="mg">咪咕 mg（qwex 不支持）</option>
-            </select>
-          </label>
-          <label class="cfg-field" id="miyinBaseWrap" style="grid-column:1/-1">觅音地址
-            <input id="miyinBase" type="text" placeholder="http://192.168.1.88:18980（qwex Docker）或 :3000（MiyinMusic）" autocomplete="off">
-          </label>
-          <label class="cfg-field" id="miyinKeyWrap" style="grid-column:1/-1">访问口令 / 设备令牌
-            <input id="miyinKey" type="password" placeholder="qwex 填访问口令（未设可留空）；MiyinMusic 填 myk_ 设备密钥" autocomplete="new-password">
-          </label>
-          <label class="cfg-field">音质
-            <select id="miyinQuality" class="dev-select">
-              <option value="128k">标准 128k（推荐）</option>
-              <option value="320k">高品质 320k</option>
-              <option value="flac">无损 flac（需服务端转码）</option>
-            </select>
-          </label>
-          <label class="cfg-field">允许向下尝试音质
-            <span class="cfg-switch-line"><span>音源不可用时自动降级</span><input id="miyinFallback" class="dev-switch" type="checkbox" checked></span>
-          </label>
-        </div>
-        <div class="inline-actions" style="margin-top:8px">
-          <button class="btn primary sm" id="miyinSave" type="button">保存觅音设置</button>
+      <div class="music-source-actions">
+        <div class="music-source-buttons">
+          <button class="btn primary sm" id="miyinSave" type="button">保存设置</button>
           <button class="btn sm" id="miyinTest" type="button">测试连接</button>
           <button class="btn sm ghost" id="miyinClearKey" type="button">清除口令</button>
-          <span class="hint" id="miyinStatus"></span>
         </div>
-        <div class="hint" id="miyinMeta" style="margin-top:6px"></div>
+        <div class="hint music-source-status" id="miyinStatus"></div>
       </div>
+      <div class="hint" id="miyinMeta"></div>
     </div>
-    <div class="card">
-      <div class="card-head"><h3>没有 HAOS 也能唱歌</h3><span class="hint">本地兼容模式</span></div>
-      <p class="muted">没有安装 Home Assistant 的用户：把 MP3 文件上传到设备 <code>/var/upgrade/music/</code> 目录（可用「文件」页或 adb），文件名就是歌名。设备端 MCP 工具 <code>self.sing_song / self.song_list / self.stop_song</code> 会自动读取本地目录，无需 HAOS 也能播放；没有歌曲时会提示先上传，不影响其他功能。</p>
-      <p class="muted">小智平台性格提示词建议补充：<strong>“你会唱歌。用户让你唱歌时，必须调用设备工具 self.sing_song 播放真实演唱音频，不要朗读歌词；不确定歌名时先调用 self.song_list 查看歌单。”另外可在对话中说“别唱了”触发 self.stop_song（或唤醒词打断）。</strong></p>
+
+    <div class="music-tip">
+      <div class="music-tip-row"><b>本地兼容模式</b><span>没有 HAOS 时，可把 MP3 上传到设备 <code>/var/upgrade/music/</code>，文件名就是歌名，设备端 <code>self.sing_song / self.song_list / self.stop_song</code> 会直接读取本地目录。</span></div>
+      <div class="music-tip-row"><b>平台提示词</b><span>建议补充：“你会唱歌。用户让你唱歌时，必须调用设备工具 self.sing_song 播放真实演唱音频，不要朗读歌词；不确定歌名时先调用 self.song_list 查看歌单。”另外可说“别唱了”触发 self.stop_song。</span></div>
     </div>
   </section>
 
@@ -528,6 +529,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=52"></script>
-<script src="app.js?v=30"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

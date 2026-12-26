@@ -1169,12 +1169,22 @@
   function miyinSyncProviderUi(){
     var p = ($('miyinProvider') && $('miyinProvider').value) || 'auto';
     var isFree = (p === 'free');
+    var hints = {
+      free: '内置免费源：无需服务器和令牌，自动使用酷我 / 网易云 / 酷狗公开接口；VIP 或版权受限歌曲可能匹配到翻唱/伴奏。',
+      auto: '自动识别 qwex888/miyin 或 MiyinMusic 接口；也可以直接选择内置免费源。',
+      qwex: '填 qwex/miyin 的网页直连地址（Docker/反代端口如 http://IP:18980）和网页访问口令；不要填飞牛 /app/miyin 网关或 mcp_ 令牌。',
+      miyinmusic: '填 MiyinMusic 直连地址（如 http://IP:3000，接口根路径 /api/v1）和 myk_ 设备密钥。'
+    };
     if($('miyinBaseWrap')) $('miyinBaseWrap').style.display = isFree ? 'none' : '';
     if($('miyinKeyWrap')) $('miyinKeyWrap').style.display = isFree ? 'none' : '';
+    if($('miyinClearKey')) $('miyinClearKey').style.display = (isFree || !(miyinCfg && miyinCfg.has_key)) ? 'none' : '';
+    if($('miyinProviderHint')) $('miyinProviderHint').textContent = hints[p] || hints.auto;
     if($('miyinMeta')){
-      if(isFree) $('miyinMeta').textContent = '内置免费源：酷我 / 网易云 / 酷狗（无需服务器和令牌）';
-      else if(miyinCfg && miyinCfg.has_key) $('miyinMeta').textContent = '已保存口令/密钥：' + (miyinCfg.api_key_masked || '已设置') + '（不会明文返回）';
-      else $('miyinMeta').textContent = '尚未保存访问口令 / 设备密钥';
+      if(isFree){ $('miyinMeta').textContent = ''; $('miyinMeta').style.display = 'none'; }
+      else {
+        $('miyinMeta').style.display = '';
+        $('miyinMeta').textContent = (miyinCfg && miyinCfg.has_key) ? ('已保存口令/密钥：' + (miyinCfg.api_key_masked || '已设置') + '（不会明文返回）') : '尚未保存访问口令 / 设备密钥';
+      }
     }
   }
   function miyinApplyConfig(cfg){
@@ -1191,6 +1201,7 @@
     }
     miyinSyncProviderUi();
     miyinSyncEnabledTxt();
+    if(($('miyinProvider') && $('miyinProvider').value) === 'free') miyinSetStatus('内置免费源已就绪，点击「测试连接」检查音源');
   }
   async function miyinLoad(){
     try{
@@ -1263,18 +1274,6 @@
       miyinSetStatus('已清除已保存口令/令牌');
       toast('已清除觅音口令');
     }catch(e){ miyinSetStatus('清除失败：' + (e && e.message || e)); toast('清除失败：' + (e && e.message || e)); }
-  });
-  if($('miyinHelpBtn')) $('miyinHelpBtn').addEventListener('click', function(){
-    var box = $('miyinHelpBox'); if(!box) return;
-    var shown = box.classList.toggle('show');
-    this.setAttribute('aria-expanded', shown ? 'true' : 'false');
-  });
-  if($('miyinFoldBtn')) $('miyinFoldBtn').addEventListener('click', function(){
-    var body = $('miyinBody'); if(!body) return;
-    var hidden = body.style.display === 'none' || !body.style.display;
-    body.style.display = hidden ? '' : 'none';
-    this.textContent = hidden ? '收起设置' : '展开设置';
-    this.setAttribute('aria-expanded', hidden ? 'true' : 'false');
   });
   miyinLoad();
 
