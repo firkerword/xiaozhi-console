@@ -1251,61 +1251,6 @@
   });
   miyinLoad();
 
-  /* ---------- 时钟设置折叠分组与 ? 说明 ---------- */
-  function initHaosFolds(){
-    var helps = {
-      '时间参数':'无操作进入时钟：桌面或官方应用空闲多少秒后进入待机时钟；时钟显示时长：待机画面显示多久后自动息屏；语音结束回时钟：语音对话结束后等待多少秒回到时钟。',
-      '待机与省电':'关闭待机时钟功能后不会自动进入时钟；低电量省电会在未充电且电量不高于阈值时降低亮度并缩短待机显示时长。',
-      '休眠模式':'深度休眠在息屏等待时间到达后冻结语音唤醒与后台并降低 CPU 频率；点屏或按唤醒键恢复。等待秒数为 0 表示不自动深度休眠。',
-      '自定义时钟设置':'仅「自定义时钟」风格生效：可设置背景、顶部状态栏、底部信息栏、时间字体/颜色/大小与文本框样式，保存后设备立即刷新画面。',
-      '顶部状态栏':'控制自定义时钟顶部是否显示状态栏，以及天气、城市、日期、星期、电量、WiFi 图标。',
-      '底部信息栏':'控制自定义时钟底部信息栏，以及农历、节气、节日、节日倒计时、下次闹钟显示。',
-      '时间样式':'设置自定义时钟是否显示秒、时间字体粗细、字号、底部字号、文本框颜色与透明度、时间颜色。',
-      '定时切换时钟':'按每天固定时间自动切换待机时钟风格，最多 8 条；关闭总开关时全部不生效。',
-      '亮度设置':'省电模式亮度在低电量省电时生效（保存设置后写入设备）；屏幕亮度拖动即时生效（1-100%）。'
-    };
-    function makeFoldable(box, titleText, body){
-      var helpTxt = helps[titleText] || (titleText + '：点击右侧按钮展开/收起详细设置。');
-      var head = document.createElement('div'); head.className = 'cfg-sec-head';
-      var h = document.createElement('h3'); h.textContent = titleText;
-      var tools = document.createElement('div'); tools.className = 'cfg-fold-tools';
-      var helpBtn = document.createElement('button'); helpBtn.type = 'button'; helpBtn.className = 'btn-help'; helpBtn.textContent = '?'; helpBtn.title = '查看说明'; helpBtn.setAttribute('aria-expanded','false');
-      var foldBtn = document.createElement('button'); foldBtn.type = 'button'; foldBtn.className = 'btn sm ghost fold-btn'; foldBtn.textContent = '展开设置'; foldBtn.setAttribute('aria-expanded','false');
-      tools.appendChild(helpBtn); tools.appendChild(foldBtn); head.appendChild(h); head.appendChild(tools);
-      var help = document.createElement('div'); help.className = 'cfg-help'; help.textContent = helpTxt;
-      body.classList.add('cfg-body'); body.classList.add('collapsed');
-      box.appendChild(head); box.appendChild(help); box.appendChild(body);
-      helpBtn.addEventListener('click', function(){ var shown = help.classList.toggle('show'); helpBtn.setAttribute('aria-expanded', shown ? 'true' : 'false'); });
-      foldBtn.addEventListener('click', function(){ var col = body.classList.toggle('collapsed'); foldBtn.textContent = col ? '展开设置' : '收起设置'; foldBtn.setAttribute('aria-expanded', col ? 'false' : 'true'); });
-    }
-    var groups = document.querySelectorAll('#clockCfgForm .cfg-group');
-    for(var i = 0; i < groups.length; i++){
-      var g = groups[i];
-      if(g.getAttribute('data-folded')) continue;
-      var h3 = g.querySelector('h3'); if(!h3) continue;
-      var title = h3.textContent.trim();
-      g.setAttribute('data-folded', '1');
-      var body = document.createElement('div');
-      var kids = Array.prototype.slice.call(g.children);
-      for(var k = 0; k < kids.length; k++){ if(kids[k] !== h3) body.appendChild(kids[k]); }
-      h3.remove();
-      g.appendChild(body);
-      g.classList.add('cfg-folded');
-      makeFoldable(g, title, body);
-    }
-    [['customClockSection','自定义时钟设置'],['schedCfgSection','定时切换时钟'],['brightnessSection','亮度设置']].forEach(function(item){
-      var sec = $(item[0]); if(!sec || sec.getAttribute('data-folded')) return;
-      var head = sec.querySelector('.card-head'); if(!head) return;
-      var body = document.createElement('div');
-      var kids = Array.prototype.slice.call(sec.children);
-      for(var k = 0; k < kids.length; k++){ if(kids[k] !== head) body.appendChild(kids[k]); }
-      head.remove();
-      sec.appendChild(body);
-      sec.setAttribute('data-folded', '1');
-      makeFoldable(sec, item[1], body);
-    });
-  }
-  initHaosFolds();
 
   /* ---------- 定时刷新 ---------- */
   setInterval(fetchHub, 3000);

@@ -210,9 +210,11 @@ def _redact(text, cfg):
 
 def _api_base(cfg):
     b = str(cfg.get("base_url") or "").strip().rstrip("/")
-    if b.endswith("/api/v1"):
+    # 兼容直接粘贴完整接口地址：/api/v1/mcp、/api/v1/search?....、/api/mcp
+    if "/api/v1" in b:
+        b = b[:b.index("/api/v1") + len("/api/v1")]
         return b
-    for suffix in ("/api/mcp", "/api"):
+    for suffix in ("/api/mcp", "/mcp", "/api"):
         if b.endswith(suffix):
             b = b[:-len(suffix)].rstrip("/")
             break
@@ -235,8 +237,12 @@ def _http(cfg, method, path, body=None, timeout=10.0):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    status = 0
+    ctype = ""
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200) or 200
+            ctype = str(resp.headers.get("Content-Type") or "").lower()
             raw = resp.read()
     except urllib.error.HTTPError as e:
         raw = e.read()
@@ -259,7 +265,20 @@ def _http(cfg, method, path, body=None, timeout=10.0):
     try:
         obj = json.loads(raw.decode("utf-8", "replace"))
     except Exception:
-        raise MiYinError("觅音返回的不是 JSON")
+        text = raw.decode("utf-8", "replace")
+        snippet = re.sub(r"\s+", " ", _redact(text, cfg)).strip()
+        low = text[:600].lower()
+        if "<html" in low or "<!doctype" in low or "text/html" in ctype:
+            msg = ("觅音地址返回了网页而不是接口（HTTP %d）；请填写觅音服务直连地址"
+                   "（如 http://192.168.1.88:3000），不要填飞牛应用网关入口 /app/..." % status)
+        elif snippet:
+            hint = ""
+            if "invalid token" in snippet.lower() or "unauthorized" in snippet.lower():
+                hint = "；可能是飞牛应用网关拦截，请改用觅音服务直连地址和端口"
+            msg = "觅音接口返回非 JSON 内容：%s（HTTP %d）%s" % (snippet[:120], status, hint)
+        else:
+            msg = "觅音返回的不是 JSON（HTTP %d）" % status
+        raise MiYinError(msg)
     if isinstance(obj, dict) and obj.get("error"):
         err = obj.get("error")
         if isinstance(err, dict):
@@ -279,13 +298,24 @@ def test_connection(overrides=None):
         logger.info("miyin /me failed (ignored): %s", _redact(str(e), cfg))
     user = me.get("user") if isinstance(me.get("user"), dict) else {}
     key_info = me.get("key") if isinstance(me.get("key"), dict) else {}
-    permissions = caps.get("permissions") or me.get("permissions") or key_info.get("permissions") or []
+    permissions = (caps.get("scopes") or caps.get("permissions") or
+                   me.get("scopes") or me.get("permissions") or
+                   key_info.get("scopes") or key_info.get("permissions") or [])
     if isinstance(permissions, dict):
         permissions = [k for k, v in permissions.items() if v]
-    platforms = caps.get("platforms") or []
+    raw_platforms = caps.get("platforms") or []
+    platforms = []
+    if isinstance(raw_platforms, dict):
+        platforms = list(raw_platforms.keys())
+    elif isinstance(raw_platforms, list):
+        for it in raw_platforms:
+            if isinstance(it, dict):
+                pid = it.get("id") or it.get("platform") or it.get("name")
+                if pid:
+                    platforms.append(str(pid))
+            elif isinstance(it, str) and it:
+                platforms.append(it)
     qualities = caps.get("qualities") or []
-    if isinstance(platforms, dict):
-        platforms = list(platforms.keys())
     if isinstance(qualities, dict):
         qualities = list(qualities.keys())
     return {

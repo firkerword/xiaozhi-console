@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 
@@ -103,7 +103,7 @@
         </div>
       </div>
       <p class="muted">觅音服务端已内置 pdone 洛雪音源与五平台搜索；开启后，用户说“唱XX / 来首歌”时先查本地歌曲库，未命中再调觅音设备 API 取直链，由 HA 服务端下载并转成 16kHz 单声道 32kbps MP3 缓存，设备端仍只下载当前这一首，不需要直接访问音源域名。</p>
-      <div id="miyinHelpBox" class="cfg-help">1）在飞牛觅音页面「设置 → 设备 API / MCP」复制以 myk_ 开头的令牌（只保存在加载项 /data/xiaozhi_miyin.json，接口返回统一打码）。<br>2）地址填飞牛上觅音入口，例如 http://192.168.1.88:5666/app/miyin；直接粘贴 MCP 端点（.../api/mcp）也可以，会自动去掉 /api/mcp。<br>3）建议权限：搜索 + 播放直链；音质选 128k、允许降级，适合设备小闪存与低带宽；单曲会转成 32kbps MP3，设备单曲下载上限 1.6MB。<br>4）首次在线点歌需要搜索+解析+下载+转码，耗时通常数秒；成功后进入缓存，再点同一首直接命中本地库。</div>
+      <div id="miyinHelpBox" class="cfg-help">1）在觅音页面「设置 → 设备 API / MCP」复制以 myk_ 开头的令牌（只保存在加载项 /data/xiaozhi_miyin.json，接口返回统一打码）。<br>2）地址填觅音服务的局域网直连地址，例如 http://192.168.1.88:3000（以飞牛上实际映射的端口为准，接口根路径为 /api/v1）；飞牛的 /app/miyin 入口需要浏览器登录态，HA 后台调用会被网关拦截。<br>3）建议权限：搜索 + 播放直链；音质选 128k、允许降级，适合设备小闪存与低带宽；单曲会转成 32kbps MP3，设备单曲下载上限 1.6MB。<br>4）首次在线点歌需要搜索+解析+下载+转码，耗时通常数秒；成功后进入缓存，再点同一首直接命中本地库。</div>
       <div id="miyinBody" style="display:none">
         <div class="cfg-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <label class="cfg-field">启用在点歌
@@ -120,7 +120,7 @@
             </select>
           </label>
           <label class="cfg-field" style="grid-column:1/-1">觅音地址
-            <input id="miyinBase" type="text" placeholder="http://192.168.1.88:5666/app/miyin" autocomplete="off">
+            <input id="miyinBase" type="text" placeholder="http://192.168.1.88:3000（觅音服务直连地址）" autocomplete="off">
           </label>
           <label class="cfg-field" style="grid-column:1/-1">设备 API 令牌
             <input id="miyinKey" type="password" placeholder="粘贴设备 API / MCP 令牌（留空保持不变）" autocomplete="new-password">
@@ -261,58 +261,56 @@
         <h2>时间与省电设置</h2>
         <span>保存后立即写入设备 xclock.conf</span>
       </div>
-      <form class="card" id="clockCfgForm" autocomplete="off">
-        <div class="cfg-groups cfg-groups-3">
-          <div class="cfg-group">
-            <h3>时间参数</h3>
-            <div class="cfg-grid cfg-grid-1">
-              <label class="cfg-field">无操作进入时钟（秒）
-                <input id="cfgIdle" type="number" min="3" max="7200">
-              </label>
-              <label class="cfg-field">时钟显示时长（秒）
-                <input id="cfgClock" type="number" min="2" max="45">
-              </label>
-              <label class="cfg-field">语音结束回时钟（秒）
-                <input id="cfgVoiceEnd" type="number" min="1" max="120">
-              </label>
-            </div>
+      <form class="card clock-form" id="clockCfgForm" autocomplete="off">
+        <div class="cfg-panel">
+          <div class="cfg-panel-head">
+            <h3>基础设置</h3>
+            <span class="hint">时间节奏、待机与省电</span>
           </div>
-          <div class="cfg-group">
-            <h3>待机与省电</h3>
-            <div class="cfg-grid">
-              <label class="cfg-field">待机时钟功能
-                <span class="cfg-switch-line"><span id="cfgEnabledTxt">开启</span><input id="cfgEnabled" class="dev-switch" type="checkbox" checked></span>
-              </label>
-              <label class="cfg-field">低电量省电
-                <span class="cfg-switch-line"><span id="cfgPowerSaveTxt">开启</span><input id="cfgPowerSave" class="dev-switch" type="checkbox" checked></span>
-              </label>
-              <label class="cfg-field">省电电量阈值（%）
-                <input id="cfgPowerPct" type="number" min="5" max="50">
-              </label>
-              <label class="cfg-field">省电显示时长（秒）
-                <input id="cfgPowerClock" type="number" min="2" max="45">
-              </label>
+          <div class="cfg-basic-grid">
+            <div class="cfg-sub">
+              <div class="cfg-subhead">时间节奏</div>
+              <div class="cfg-grid cfg-grid-1">
+                <label class="cfg-field">无操作进入时钟（秒）
+                  <input id="cfgIdle" type="number" min="3" max="7200">
+                </label>
+                <label class="cfg-field">时钟显示时长（秒）
+                  <input id="cfgClock" type="number" min="2" max="45">
+                </label>
+                <label class="cfg-field">语音结束回时钟（秒）
+                  <input id="cfgVoiceEnd" type="number" min="1" max="120">
+                </label>
+              </div>
             </div>
-          </div>
-          <div class="cfg-group">
-            <h3>休眠模式</h3>
-            <div class="cfg-grid cfg-grid-1">
-              <label class="cfg-field" title="默认关闭；启用后息屏省电，仅点屏/唤醒键恢复">休眠模式
-                <span class="cfg-switch-line"><span id="cfgSleepModeTxt">关闭休眠模式</span><input id="cfgSleepMode" class="dev-switch" type="checkbox"></span>
-              </label>
-              <label class="cfg-field">休眠等待（秒）
-                <input id="cfgSleepSec" type="number" min="0" max="3600" step="1" value="60">
-              </label>
-              <div class="hint">0 = 不自动深度休眠；大于 0 表示息屏后等待秒数自动休眠（仅点屏/唤醒键恢复）。</div>
+            <div class="cfg-sub">
+              <div class="cfg-subhead">待机与省电</div>
+              <div class="cfg-toggles">
+                <label class="cfg-toggle"><span class="cfg-toggle-name">待机时钟功能</span><span class="cfg-toggle-ctl"><span id="cfgEnabledTxt">开启</span><input id="cfgEnabled" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle"><span class="cfg-toggle-name">低电量省电</span><span class="cfg-toggle-ctl"><span id="cfgPowerSaveTxt">开启</span><input id="cfgPowerSave" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" title="默认关闭；启用后息屏省电，仅点屏/唤醒键恢复"><span class="cfg-toggle-name">休眠模式</span><span class="cfg-toggle-ctl"><span id="cfgSleepModeTxt">关闭休眠模式</span><input id="cfgSleepMode" class="dev-switch" type="checkbox"></span></label>
+              </div>
+              <div class="cfg-grid">
+                <label class="cfg-field">省电电量阈值（%）
+                  <input id="cfgPowerPct" type="number" min="5" max="50">
+                </label>
+                <label class="cfg-field">省电显示时长（秒）
+                  <input id="cfgPowerClock" type="number" min="2" max="45">
+                </label>
+                <label class="cfg-field">休眠等待（秒）
+                  <input id="cfgSleepSec" type="number" min="0" max="3600" step="1" value="60">
+                </label>
+              </div>
+              <div class="hint">休眠等待 0 表示不自动深度休眠；大于 0 时息屏后等待指定秒数自动休眠，仅点屏或按唤醒键恢复。</div>
             </div>
           </div>
         </div>
-        <div id="customClockSection" style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
-          <div class="card-head" style="margin-bottom:8px">
-            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">自定义时钟设置</h3>
-            <span class="hint">仅「自定义时钟」风格生效；顶部状态栏 / 底部信息栏 / 时间字体颜色大小；保存后立即刷新时钟</span>
+
+        <div id="customClockSection" class="cfg-panel">
+          <div class="cfg-panel-head">
+            <h3>自定义时钟外观</h3>
+            <span class="hint">仅「自定义时钟」风格生效 · 保存后立即刷新</span>
           </div>
-          <div class="cfg-grid" style="margin-bottom:10px;max-width:300px">
+          <div class="cfg-grid cfg-grid-4" style="margin-bottom:12px">
             <label class="cfg-field">时钟背景
               <select id="cfgCustomBg" class="dev-select">
                 <option value="0">深蓝渐变</option>
@@ -323,62 +321,36 @@
               </select>
             </label>
           </div>
-          <div class="cfg-groups cfg-groups-3">
-            <div class="cfg-group">
-              <h3>顶部状态栏</h3>
-              <div class="cfg-grid">
-                <label class="cfg-field">顶部状态栏
-                  <span class="cfg-switch-line"><span id="cfgTopBarTxt">显示</span><input id="cfgTopBar" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowWeather">天气
-                  <span class="cfg-switch-line"><span>显示天气</span><input id="cfgShowWeather" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowCity">城市名
-                  <span class="cfg-switch-line"><span>显示城市</span><input id="cfgShowCity" class="dev-switch" type="checkbox"></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowDate">阳历日期
-                  <span class="cfg-switch-line"><span>显示日期</span><input id="cfgShowDate" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowWeekday">星期
-                  <span class="cfg-switch-line"><span>显示星期</span><input id="cfgShowWeekday" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowBattery">电池
-                  <span class="cfg-switch-line"><span>显示电量</span><input id="cfgShowBattery" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowWifi">WiFi
-                  <span class="cfg-switch-line"><span>显示 WiFi</span><input id="cfgShowWifi" class="dev-switch" type="checkbox" checked></span>
-                </label>
+          <div class="cfg-subgrid">
+            <div class="cfg-sub">
+              <div class="cfg-subhead">顶部状态栏</div>
+              <div class="cfg-toggles">
+                <label class="cfg-toggle"><span class="cfg-toggle-name">顶部状态栏</span><span class="cfg-toggle-ctl"><span id="cfgTopBarTxt">显示</span><input id="cfgTopBar" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowWeather"><span class="cfg-toggle-name">天气</span><span class="cfg-toggle-ctl"><input id="cfgShowWeather" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowCity"><span class="cfg-toggle-name">城市名</span><span class="cfg-toggle-ctl"><input id="cfgShowCity" class="dev-switch" type="checkbox"></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowDate"><span class="cfg-toggle-name">阳历日期</span><span class="cfg-toggle-ctl"><input id="cfgShowDate" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowWeekday"><span class="cfg-toggle-name">星期</span><span class="cfg-toggle-ctl"><input id="cfgShowWeekday" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowBattery"><span class="cfg-toggle-name">电池</span><span class="cfg-toggle-ctl"><input id="cfgShowBattery" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowWifi"><span class="cfg-toggle-name">WiFi</span><span class="cfg-toggle-ctl"><input id="cfgShowWifi" class="dev-switch" type="checkbox" checked></span></label>
               </div>
             </div>
-            <div class="cfg-group">
-              <h3>底部信息栏</h3>
-              <div class="cfg-grid">
-                <label class="cfg-field">底部信息栏
-                  <span class="cfg-switch-line"><span id="cfgBottomBarTxt">显示</span><input id="cfgBottomBar" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowLunar">农历
-                  <span class="cfg-switch-line"><span>显示农历</span><input id="cfgShowLunar" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowSolarTerm">节气
-                  <span class="cfg-switch-line"><span>显示节气</span><input id="cfgShowSolarTerm" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowFestival">节日
-                  <span class="cfg-switch-line"><span>显示节日</span><input id="cfgShowFestival" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowFestivalCountdown">节日倒计时
-                  <span class="cfg-switch-line"><span>显示倒计时</span><input id="cfgShowFestivalCountdown" class="dev-switch" type="checkbox" checked></span>
-                </label>
-                <label class="cfg-field" id="cfgWrapShowNextAlarm">下次闹钟
-                  <span class="cfg-switch-line"><span>显示下次闹钟</span><input id="cfgShowNextAlarm" class="dev-switch" type="checkbox" checked></span>
-                </label>
+            <div class="cfg-sub">
+              <div class="cfg-subhead">底部信息栏</div>
+              <div class="cfg-toggles">
+                <label class="cfg-toggle"><span class="cfg-toggle-name">底部信息栏</span><span class="cfg-toggle-ctl"><span id="cfgBottomBarTxt">显示</span><input id="cfgBottomBar" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowLunar"><span class="cfg-toggle-name">农历</span><span class="cfg-toggle-ctl"><input id="cfgShowLunar" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowSolarTerm"><span class="cfg-toggle-name">节气</span><span class="cfg-toggle-ctl"><input id="cfgShowSolarTerm" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowFestival"><span class="cfg-toggle-name">节日</span><span class="cfg-toggle-ctl"><input id="cfgShowFestival" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowFestivalCountdown"><span class="cfg-toggle-name">节日倒计时</span><span class="cfg-toggle-ctl"><input id="cfgShowFestivalCountdown" class="dev-switch" type="checkbox" checked></span></label>
+                <label class="cfg-toggle" id="cfgWrapShowNextAlarm"><span class="cfg-toggle-name">下次闹钟</span><span class="cfg-toggle-ctl"><input id="cfgShowNextAlarm" class="dev-switch" type="checkbox" checked></span></label>
               </div>
             </div>
-            <div class="cfg-group">
-              <h3>时间样式</h3>
-              <div class="cfg-grid cfg-grid-1">
-                <label class="cfg-field">时间显秒
-                  <span class="cfg-switch-line"><span>显示秒数</span><input id="cfgShowSeconds" class="dev-switch" type="checkbox"></span>
-                </label>
+            <div class="cfg-sub">
+              <div class="cfg-subhead">时间样式</div>
+              <div class="cfg-toggles">
+                <label class="cfg-toggle"><span class="cfg-toggle-name">时间显秒</span><span class="cfg-toggle-ctl"><span>显示秒数</span><input id="cfgShowSeconds" class="dev-switch" type="checkbox"></span></label>
+              </div>
+              <div class="cfg-grid">
                 <label class="cfg-field">时间字体
                   <select id="cfgTimeFont" class="dev-select">
                     <option value="0">标准数字</option>
@@ -411,10 +383,11 @@
                   <input id="cfgBoxAlpha" type="range" min="0" max="100" step="1" value="60">
                   <span class="hint" id="cfgBoxAlphaOut">60%</span>
                 </label>
-                <label class="cfg-field" id="cfgWrapTimeColor" style="grid-column:1/-1">
-                  <span>时间颜色 <b id="cfgTimeColorTxt">跟随主题</b></span>
-                  <input id="cfgTimeColorFollow" type="checkbox" checked style="display:none">
-                  <div class="time-color-row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;margin:2px 0">
+              </div>
+              <div class="cfg-field" id="cfgWrapTimeColor" style="grid-column:1/-1">
+                <span>时间颜色 <b id="cfgTimeColorTxt">跟随主题</b></span>
+                <input id="cfgTimeColorFollow" type="checkbox" checked style="display:none">
+                <div class="time-color-row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;margin:2px 0">
                     <button type="button" class="time-color-swatch" data-color="#ffffff" title="白色" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#ffffff;cursor:pointer;padding:0;flex:0 0 auto"></button>
                     <button type="button" class="time-color-swatch" data-color="#fff1cc" title="暖白" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#fff1cc;cursor:pointer;padding:0;flex:0 0 auto"></button>
                     <button type="button" class="time-color-swatch" data-color="#bfe8ff" title="冰蓝" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#bfe8ff;cursor:pointer;padding:0;flex:0 0 auto"></button>
@@ -425,21 +398,19 @@
                     <button type="button" class="time-color-swatch" data-color="#d6b8ff" title="淡紫" style="width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:#d6b8ff;cursor:pointer;padding:0;flex:0 0 auto"></button>
                     <button type="button" class="time-color-swatch" data-follow="1" title="使用自定义主题默认颜色" style="height:26px;padding:0 10px;border-radius:13px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#e8f4ff;font-size:12px;cursor:pointer;flex:0 0 auto">默认</button>
                     <input id="cfgTimeColor" type="color" value="#ffffff" title="自定义颜色" style="width:44px;height:28px;padding:1px 2px;border-radius:8px;flex:0 0 auto;cursor:pointer">
-                  </div>
-                </label>
+</div>
               </div>
             </div>
           </div>
         </div>
-        <div id="schedCfgSection" style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
-          <div class="card-head" style="margin-bottom:8px">
-            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">定时切换时钟</h3>
-            <span class="hint">总开关 + 自定义时间与目标时钟；到点自动切换待机时钟，最多 8 条</span>
+
+        <div id="schedCfgSection" class="cfg-panel">
+          <div class="cfg-panel-head">
+            <h3>定时切换时钟</h3>
+            <span class="hint">到点自动切换待机时钟 · 最多 8 条</span>
           </div>
-          <div class="cfg-grid" style="margin-bottom:8px;max-width:320px">
-            <label class="cfg-field">定时切换
-              <span class="cfg-switch-line"><span id="schedEnabledTxt">关闭</span><input id="schedEnabled" class="dev-switch" type="checkbox"></span>
-            </label>
+          <div style="max-width:320px;margin-bottom:10px">
+            <label class="cfg-toggle"><span class="cfg-toggle-name">定时切换</span><span class="cfg-toggle-ctl"><span id="schedEnabledTxt">关闭</span><input id="schedEnabled" class="dev-switch" type="checkbox"></span></label>
           </div>
           <div id="schedRows" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px"></div>
           <div class="cfg-actions" style="margin-top:0">
@@ -447,9 +418,10 @@
             <span class="hint" id="schedHint">最多 8 条；关闭总开关时全部不生效</span>
           </div>
         </div>
-        <div id="brightnessSection" style="margin-top:14px;padding-top:14px;border-top:1px dashed rgba(143,166,196,.18)">
-          <div class="card-head" style="margin-bottom:8px">
-            <h3 style="margin:0;font-size:13px;font-weight:800;color:var(--accent)">亮度设置</h3>
+
+        <div id="brightnessSection" class="cfg-panel">
+          <div class="cfg-panel-head">
+            <h3>亮度</h3>
             <span class="hint" id="cfgBrightnessHint">省电模式亮度保存后生效 · 屏幕亮度拖动即时生效（1–100%）</span>
           </div>
           <div class="cfg-bright-grid">
@@ -463,6 +435,7 @@
             </div>
           </div>
         </div>
+
         <div class="cfg-actions">
           <button class="btn primary" id="btnSaveCfg" type="submit">保存设置</button>
           <button class="btn ghost" id="btnCancelCfg" type="button" disabled>取消修改</button>
@@ -546,6 +519,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=52"></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
