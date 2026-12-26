@@ -665,6 +665,12 @@ def _api_plugins_install(handler, xwebd, body, query):
     return xwebd._request("POST", "/api/plugins/install", data=body)
 
 
+@_api_route("POST", "/api/plugins/toggle")
+@_requires_xwebd
+def _api_plugins_toggle(handler, xwebd, body, query):
+    return xwebd._request("POST", "/api/plugins/toggle", data=body)
+
+
 def _load_plugin_proxy_settings():
     """?????? GitHub ?????HAOS ???? /data??"""
     with _PLUGIN_PROXY_LOCK:
@@ -1006,7 +1012,7 @@ def _api_updates_check(handler, xwebd, body, query):
             "needsUpdate": bool(latest_s and _ver_cmp(latest_s, cur_s) > 0),
         },
         {
-            "id": "xclock", "name": "xclock 待机时钟", "type": "xclock", "installed": bool(xloc.get("installed")),
+            "id": "xclock", "name": "xclock 待机时钟（含 launcher）", "type": "xclock", "installed": bool(xloc.get("installed")),
             "current": xloc.get("version", ""), "latest": (xclock_mf or {}).get("version", ""),
             "needsUpdate": bool(xloc.get("installed") and xclock_mf and xclock_mf.get("version")
                                 and _ver_cmp(xclock_mf.get("version"), xloc.get("version", "")) > 0),
@@ -1096,8 +1102,12 @@ def _api_updates_run(handler, xwebd, body, query):
     except Exception:
         pass
     time.sleep(2.5)
+    launcher_updated = bool(isinstance(r, dict) and r.get("launcher_updated"))
+    reboot_required = bool(isinstance(r, dict) and r.get("reboot_required"))
+    msg = "xclock 更新完成并重启" + ("；launcher 已更新，需重启设备后生效" if launcher_updated else "")
     return {"ok": True, "component": "xclock", "version": mf.get("version", ""),
-            "message": "xclock 更新完成并重启"}
+            "launcher_updated": launcher_updated, "reboot_required": reboot_required,
+            "message": msg}
 
 
 @_api_route("GET", "/api/network/test")

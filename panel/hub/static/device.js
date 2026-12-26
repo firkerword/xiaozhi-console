@@ -28,12 +28,11 @@
 
   var PLUGIN_META = {
     battery: { cn: '电池守护', desc: '电池采样记录、电压/电流估算与低电关机守护' },
-    demo: { cn: '框架演示', desc: '插件框架演示与崩溃隔离测试' },
     files: { cn: '文件管理', desc: '设备文件浏览、下载、上传与清理' },
     lights: { cn: '灯控管理', desc: '屏幕亮度、呼吸头灯、按键背灯各自独立控制（按键背灯总开关关闭后任何场景不点亮）' },
     procs: { cn: '进程管理', desc: '设备进程清单查看与启停控制' },
     alarm: { cn: '闹钟提醒', desc: '闹钟、倒计时、定时提醒、日程提醒、节日提醒（语音或网页添加/删除/修改）' },
-    brief: { cn: '今日播报', desc: '日期/星期/天气语音播报（复用 HA 控制台 TTS，按需运行）' },
+    radio: { cn: '收音机', desc: '网络电台：116 个电台、滑动选台、后台播放；停用或卸载后桌面入口自动隐藏' },
     wake_reply: { cn: '唤醒回复', desc: '唤醒后播放人声回复或内置消息提示音（5 种固定可选，不随机）' },
     wakecfg: { cn: '唤醒词设置', desc: '远程读取/修改主唤醒词、自定义唤醒词与阈值' },
     eyes: { cn: '表情包管理', desc: '眼睛表情包风格切换（原厂动画 / 凯伦像素眼 / OLED 灵动大眼）' }
@@ -537,19 +536,13 @@
           '</div></details>';
       }
       var extraBtns = '';
-      if(p.name === 'demo'){
-        extraBtns += '<button class="btn sm" data-demo-safe="1" type="button">安全检测</button><button class="btn sm primary" data-demo-test="1" type="button">完整自检</button>';
-        extra += '<details class="plugin-fold"><summary>框架自检</summary><div class="plugin-detail plugin-settings" id="demoTestPanel">' +
-          '<div class="hint" style="display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums"><span id="demoTestState" style="color:var(--dim)">尚未检测</span><span id="demoTestTime">--:--:--</span></div>' +
-          '<div class="demo-diag"><div class="diag-items" id="demoDiagList"></div></div></div></details>';
-      }
       if(p.name === 'files') extraBtns += '<button class="btn sm primary" data-open-tab="files" type="button">进入</button>';
       if(p.name === 'procs') extraBtns += '<button class="btn sm primary" data-open-tab="processes" type="button">进入</button>';
       var tipText = meta.desc || '设备插件';
-      if(p.name === 'demo') tipText += '。安全检测只检查在线/ping/echo；完整自检会让 demo 插件崩溃一次验证自动恢复（仅重启 demo，不影响其他插件和设置）。';
       if(p.name === 'alarm') tipText = '闹钟 / 倒计时 / 定时提醒 / 节日提醒。倒计时支持时、分、秒（最长 7 天）；闹钟重复支持仅一次、每天、工作日、周末，也可点「自定义」勾选星期几；节日提醒会显示距离下一个节日的天数，到节日设定时间提醒。内容语音播报：接入 HA 后到点播报自定义名称；未接入时用内置类型提示音，均不占设备存储。自定义提示音：上传 /var/upgrade/alarm_custom.mp3 或 alarm_custom.wav（WAV 16-bit PCM 或 MP3，建议 16kHz 单声道，≤512KB）后开启开关。语音可添加：设一个明天早上7点的闹钟/倒计时10分钟/提醒我下午3点喝水。';
       if(p.name === 'wakecfg') tipText = '唤醒词设置：主唤醒词用小写拼音和空格（默认 zhi ban zhi ban / 阈值 0.28）；自定义唤醒词英文逗号分隔（如 xiao zhi xiao zhi,ni hao xiao zhi），阈值数量一一对应（如 0.34,0.36），每项 0~1；修改后需重启设备生效；填错可点恢复默认。';
       if(p.name === 'wake_reply') tipText = '唤醒回复：可选人声回复或消息提示音；提示音内置 5 种固定音效，不随机，可试听并切换。卸载插件后自动回退人声回复。';
+      if(p.name === 'radio') tipText = '收音机：116 个网络电台，上下滑动平滑选台、左右滑动切分类，播放时自动息屏后台继续；停用后桌面「收音机」入口也会自动隐藏。';
       var sortBar = state.pluginSort ? ('<div class="plugin-sort-bar"><button class="btn sm" data-dev-plugin-move="up" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === 0 ? ' disabled' : '') + '>↑ 上移</button><button class="btn sm" data-dev-plugin-move="down" data-plugin-name="' + esc(p.name) + '" type="button"' + (pidx === installedView.length - 1 ? ' disabled' : '') + '>↓ 下移</button></div>') : '';
       return '<div class="plugin-card" data-plugin-card="' + esc(p.name) + '">' + sortBar +
         '<h3>' + esc(meta.cn) + ' <span class="pid">' + esc(p.name) + '</span> ' + statusPill + '<button type="button" class="plugin-help" data-plugin-tip="' + esc(tipText) + '" aria-label="插件说明">?</button></h3>' +
@@ -560,6 +553,7 @@
         '</div>' + extra +
         '<div class="plugin-actions">' +
           extraBtns +
+          '<button class="btn sm' + (p.disabled ? ' primary' : '') + '" data-plugin-toggle="' + esc(p.name) + '" data-plugin-disabled="' + (p.disabled ? '1' : '0') + '" type="button">' + (p.disabled ? '启用' : '停用') + '</button>' +
           '<button class="btn sm danger" data-plugin-remove="' + esc(p.name) + '" type="button">卸载</button>' +
         '</div>' +
       '</div>';
@@ -734,6 +728,19 @@
         if(cur3 && !state.repoCache) cur3.innerHTML = buildRepoHtml(null, '无法连接插件仓库: ' + (e && e.message || e));
       }
     }
+    body.querySelectorAll('[data-plugin-toggle]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var name = btn.getAttribute('data-plugin-toggle');
+        var disabled = btn.getAttribute('data-plugin-disabled') !== '1';
+        var actionText = disabled ? '停用' : '启用';
+        if(disabled && !confirm('确定停用插件「' + name + '」？停用后不会启动该插件，桌面入口（如收音机）也会隐藏；可随时重新启用。')) return;
+        busyBtn(btn, true, actionText + '中…');
+        var r = await panelApi('/api/plugins/toggle', jsonOpts('POST', {name:name, disabled:disabled}));
+        busyBtn(btn, false, actionText);
+        if(r.ok && r.data && !r.data.error && r.data.ok !== false){ toast(actionText + '成功：' + name); renderActive(); }
+        else toast(actionText + '失败：' + ((r.data && r.data.error) || '未知错误'));
+      });
+    });
     body.querySelectorAll('[data-plugin-remove]').forEach(function(btn){
       btn.addEventListener('click', async function(){
         var name = btn.getAttribute('data-plugin-remove');
@@ -1879,15 +1886,15 @@
       hint.textContent = state.updateChecking ? '正在检测…' : (state.updateError ? '检测失败' : '尚未检测');
       sum.textContent = state.updateError
         ? ('检测失败：' + state.updateError + '（可在上方切换 GitHub 线路后重试）')
-        : '由 HA 服务端读取 GitHub 版本信息并与设备当前版本比较；GitHub 线路与插件页共用。';
+        : '由 HA 服务端读取 GitHub 版本信息并与设备当前版本比较；检测 xwebd、sair、xclock（含 launcher）；GitHub 线路与插件页共用。';
       list.innerHTML = state.updateChecking ? '<div class="dev-loading">正在服务端检查更新…</div>' :
-        '<div class="dev-banner info" style="margin:0">点击「检查更新」检测 xwebd、sair、xclock 系统组件。</div>';
+        '<div class="dev-banner info" style="margin:0">点击「检查更新」检测 xwebd、sair、xclock（含 launcher）系统组件；无需电脑刷机，xclock 立即生效，launcher 有更新时按提示重启一次生效。</div>';
       return;
     }
     hint.textContent = '上次检测：' + (state.updateCheckedAt ? new Date(state.updateCheckedAt).toLocaleString() : '--') + ' · ' + (chk.proxy_prefix ? ('代理 ' + chk.proxy_prefix) : '直连 GitHub');
     sum.innerHTML = '系统组件 ' + comps.length + ' 个 · ' + (needCount ? '<b style="color:var(--warn)">发现 ' + needCount + ' 项可更新</b>' : '<b style="color:var(--ok)">全部已是最新</b>') +
       (state.updateError ? ' · <span style="color:var(--bad)">最近更新失败：' + esc(state.updateError) + '</span>' : '') +
-      ' · <span class="hint">xwebd 更新后设备会重启；插件更新请在插件页操作</span>';
+      ' · <span class="hint">xwebd 更新后设备会重启；xclock 立即生效；launcher 有更新时会提示重启一次</span>';
     list.innerHTML = '<div class="upd-list">' + comps.map(function(c){
       var cur = c.current || (c.installed ? '未知' : '未安装');
       var latest = c.latest || '--';
@@ -1924,12 +1931,21 @@
     }
   }
 
+  async function rebootAfterLauncherUpdate(){
+    if(!confirm('launcher 已更新，需要重启设备后生效。\n\n是否立即重启设备？（约 20-40 秒后恢复；不重启则下次开机生效）')) return;
+    try{
+      var r = await panelApi('/api/reboot', jsonOpts('POST', {}));
+      if(!r.ok || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
+      toast('已发送重启指令，设备约 20-40 秒后恢复');
+    }catch(e){ toast('重启失败：' + (e.message || e)); }
+  }
   async function updateSingleComponent(id, bulk){
     if(state.updateBusy || state.updateChecking) return;
     var chk = state.updateCheck || {};
     var comp = (chk.components || []).filter(function(c){ return c.id === id; })[0];
     if(!comp) return;
     if(id === 'xwebd' && !bulk && !confirm('更新 xwebd 后设备会自动重启，确定继续？')) return;
+    if(id === 'xclock' && !bulk && !confirm('更新 xclock 会短暂重启时钟；若包含 launcher 更新，需要重启设备后生效。确定继续？')) return;
     state.updateBusy = true;
     state.updateError = '';
     renderUpdatePanel();
@@ -1939,6 +1955,7 @@
       var d = r.data || {};
       if(!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
       toast(d.message || (comp.name + ' 更新完成'));
+      if(d.reboot_required || d.launcher_updated) state.updateRebootRequired = true;
       if(id === 'xwebd'){
         state.updateBusy = false;
         renderUpdatePanel();
@@ -1946,6 +1963,7 @@
         return;
       }
       await runUpdateCheck({ silent: true });
+      if((d.reboot_required || d.launcher_updated) && !bulk) await rebootAfterLauncherUpdate();
     }catch(e){
       state.updateError = e.message || String(e);
       toast('更新失败：' + state.updateError);
@@ -1962,7 +1980,10 @@
     var comps = (chk.components || []).filter(function(c){ return c.needsUpdate; });
     if(!comps.length){ toast('系统组件已是最新'); return; }
     var hasXwebd = comps.some(function(c){ return c.id === 'xwebd'; });
+    var hasXclock = comps.some(function(c){ return c.id === 'xclock'; });
     if(hasXwebd && !confirm('本次更新包含 xwebd，完成后设备会自动重启，确定继续？')) return;
+    if(!hasXwebd && hasXclock && !confirm('本次更新包含 xclock（含 launcher）：xclock 会短暂重启；launcher 有更新则需重启设备一次后生效。确定继续？')) return;
+    state.updateRebootRequired = false;
     var order = { sair: 1, xclock: 2, xwebd: 3 };
     comps.sort(function(a, b){ return (order[a.id] || 9) - (order[b.id] || 9); });
     for(var i = 0; i < comps.length; i++){
@@ -1970,6 +1991,7 @@
       else await updateSingleComponent(comps[i].id, true);
       if(state.updateError) break;
     }
+    if(state.updateRebootRequired && !state.updateError) await rebootAfterLauncherUpdate();
   }
 
   /* ==================== 系统与服务 ==================== */
@@ -2089,6 +2111,7 @@
           '<label class="cfg-switch-line" style="width:auto;min-width:220px"><span>自动检测并更新总开关</span><input id="devUpdAutoAll" class="dev-switch" type="checkbox"></label>' +
           '<span class="hint" id="devUpdSummary"></span>' +
         '</div>' +
+        '<div class="hint" style="margin-bottom:8px;line-height:1.8">一键更新说明：点「检查更新」→「更新全部」即可，无需电脑刷机；xwebd 更新会自动重启设备，xclock 立即生效；launcher 有更新时会提示重启一次后生效。首次安装/恢复原厂仍用电脑「一键刷机」。</div>' +
         '<div id="devUpdList"></div>' +
       '</div>' +
       '<div class="card dev-card">' +

@@ -581,3 +581,22 @@ html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
 .music-title{font-weight:600;margin-bottom:4px;word-break:break-all}
 .music-row audio{height:32px;max-width:100%;margin-top:6px}
 .music-actions{flex:0 0 auto}
+
+/* ---------- 折叠设置与 ? 说明 ---------- */
+.cfg-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cfg-sec-head h3{margin:0;font-size:13px;font-weight:800;color:var(--accent)}
+.cfg-fold-tools{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.btn-help{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:transparent;
+  color:var(--dim);font-size:12px;font-weight:800;padding:0;display:inline-flex;align-items:center;
+  justify-content:center;cursor:pointer;line-height:1;font-family:inherit}
+.btn-help:hover,.btn-help:focus{color:var(--txt);border-color:var(--accent)}
+.btn-help[aria-expanded="true"]{color:var(--accent);border-color:var(--accent)}
+.cfg-help{display:none;font-size:12px;color:var(--dim);line-height:1.7;margin:8px 0 10px;
+  padding:8px 10px;background:rgba(10,18,32,.35);border:1px dashed var(--line-soft);border-radius:9px}
+.cfg-help.show{display:block}
+.cfg-body.collapsed{display:none}
+.cfg-group.cfg-body.collapsed{display:none}
+.cfg-group{display:flex;flex-direction:column;gap:8px}
+.cfg-group.cfg-folded{padding:10px 12px}
+.cfg-group.cfg-folded>.cfg-body{display:flex;flex-direction:column;gap:8px}
+#customClockSection,#schedCfgSection,#brightnessSection{display:flex;flex-direction:column;gap:8px}
