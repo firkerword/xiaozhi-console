@@ -1,5 +1,5 @@
 name: "小智控制台（时钟 · 微聊 · 设备管理）"
-version: "1.0.92"
+version: "1.0.93"
 slug: "xiaozhi_console"
 description: "统一控制台：概览/时钟/微聊/插件表情包/助手/文件/日志/进程/系统，全部一级分类不再套娃"
 url: "https://github.com/firkerword/xiaozhi-console"
