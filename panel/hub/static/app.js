@@ -1241,6 +1241,17 @@
   if($('miyinEnabled')) $('miyinEnabled').addEventListener('change', miyinSyncEnabledTxt);
   if($('miyinSave')) $('miyinSave').addEventListener('click', miyinSave);
   if($('miyinTest')) $('miyinTest').addEventListener('click', miyinTest);
+  if($('miyinClearKey')) $('miyinClearKey').addEventListener('click', async function(){
+    if(!window.confirm('确定清除已保存的觅音访问口令 / 设备令牌吗？')) return;
+    try{
+      var r = await api('panel/api/music/miyin', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({clear_key: true})});
+      var d = r.data || {};
+      if(!r.ok || d.ok === false || !d.config) throw new Error(d.error || ('HTTP ' + r.status));
+      miyinApplyConfig(d.config);
+      miyinSetStatus('已清除已保存口令/令牌');
+      toast('已清除觅音口令');
+    }catch(e){ miyinSetStatus('清除失败：' + (e && e.message || e)); toast('清除失败：' + (e && e.message || e)); }
+  });
   if($('miyinHelpBtn')) $('miyinHelpBtn').addEventListener('click', function(){
     var box = $('miyinHelpBox'); if(!box) return;
     var shown = box.classList.toggle('show');

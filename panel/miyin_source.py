@@ -399,7 +399,8 @@ def _qwex_json(cfg, method, path, body=None, timeout=10.0, cookie=None):
 
 def _qwex_login(cfg, timeout=4.0):
     key = str(cfg.get("api_key") or "").strip()
-    if not key:
+    # mcp_ 是 qwex 的 MCP 服务令牌，不是网页访问口令；避免误把旧 MCP 令牌当口令发送
+    if not key or key.startswith("mcp_"):
         return ""
     try:
         status, raw, ctype, headers = _qwex_raw(
@@ -591,6 +592,10 @@ def test_connection(overrides=None):
     cfg = _merge_override(load_config(), overrides or {})
     if detect_provider(cfg) == "qwex":
         return _qwex_test(cfg)
+    key_now = str(cfg.get("api_key") or "")
+    if key_now.startswith("mcp_"):
+        raise MiYinError("这是 qwex 的 MCP 令牌，不能用于 MiyinMusic 设备 API；"
+                         "请把接口类型改为 qwex888/miyin 并填写网页访问口令，或改填 myk_ 设备密钥")
     caps = _http(cfg, "GET", "/capabilities", timeout=8.0)
     me = {}
     try:
