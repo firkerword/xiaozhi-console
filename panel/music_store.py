@@ -79,8 +79,9 @@ def _public(song):
     }
     if song.get("source"):
         out["source"] = song.get("source")
-    if song.get("miyin_singer"):
-        out["singer"] = song.get("miyin_singer")
+    singer = song.get("miyin_singer") or song.get("free_singer")
+    if singer:
+        out["singer"] = singer
     return out
 
 

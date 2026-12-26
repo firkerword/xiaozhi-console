@@ -417,6 +417,18 @@ def _api_music_miyin_test(handler, xwebd, body, query):
         return {"ok": False, "error": str(e)}, 502
 
 
+@_api_route("POST", "/api/music/miyin/probe")
+def _api_music_miyin_probe(handler, xwebd, body, query):
+    q = str((body or {}).get("query") or "").strip() if isinstance(body, dict) else ""
+    if not q:
+        return {"ok": False, "error": "请输入要测试的歌名"}, 400
+    try:
+        res = miyin_source.probe(q[:120])
+        return res
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 500
+
+
 @_api_route("POST", "/api/adb-forward")
 def _api_adb_forward(handler, xwebd, body, query):
     serial = body.get("serial") if body else None

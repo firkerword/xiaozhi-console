@@ -1078,6 +1078,12 @@
   function renderMusicList(){
     var box = $('musicList');
     if(!box) return;
+    var onlineSongs = musicSongs.filter(function(s){ return s.source === 'free' || s.source === 'miyin'; });
+    if($('miyinCacheSummary')){
+      $('miyinCacheSummary').textContent = onlineSongs.length
+        ? ('在线缓存：' + onlineSongs.length + ' 首 · 最近：' + onlineSongs.slice(-3).map(function(s){ return s.title + (s.singer ? (' - ' + s.singer) : ''); }).join('、'))
+        : '在线缓存：暂无（在线点歌成功后会自动出现在歌曲列表和这里）';
+    }
     if(!musicSongs.length){
       box.innerHTML = '<div class="hint">还没有上传歌曲。上传后智伴说“唱首歌/唱XX”即可播放；无 HAOS 用户可改用设备 /var/upgrade/music/ 目录。</div>';
       return;
@@ -1085,10 +1091,11 @@
     var rows = musicSongs.map(function(s, i){
       var src = BASE + 'panel/api/music/file/' + encodeURIComponent(s.id);
       var aliases = (s.aliases && s.aliases.length) ? ('别名：' + s.aliases.join('、')) : '';
+      var tag = (s.source === 'free' || s.source === 'miyin') ? ('在线缓存' + (s.singer ? (' · ' + s.singer) : '')) : '本地上传';
       return '<div class="music-row">' +
         '<div class="music-main">' +
           '<div class="music-title">' + (i + 1) + '. ' + esc(s.title) + '</div>' +
-          '<div class="hint">' + musicFmtSize(s.size) + ' · 时长 ' + musicFmtDur(s.duration) + (aliases ? ' · ' + esc(aliases) : '') + '</div>' +
+          '<div class="hint">' + musicFmtSize(s.size) + ' · 时长 ' + musicFmtDur(s.duration) + ' · ' + esc(tag) + (aliases ? ' · ' + esc(aliases) : '') + '</div>' +
           '<audio controls preload="none" src="' + esc(src) + '"></audio>' +
         '</div>' +
         '<div class="music-actions"><button class="btn sm danger" type="button" data-music-del="' + esc(s.id) + '" data-music-title="' + esc(s.title) + '">删除</button></div>' +
@@ -1260,9 +1267,54 @@
     }catch(e){ miyinSetStatus('连接失败：' + (e && e.message || e)); toast('觅音连接失败：' + (e && e.message || e)); }
     finally{ if(btn) btn.disabled = false; }
   }
+  function miyinRenderProbeResult(d){
+    var box = $('miyinProbeResult'); if(!box) return;
+    var html = '';
+    if(d && d.ok && d.entry){
+      html += '<div class="music-probe-ok">✓ 测试成功：' + esc(d.entry.title || '') +
+        (d.entry.singer ? (' - ' + esc(d.entry.singer)) : '') +
+        (d.elapsed_ms ? (' · 用时 ' + (d.elapsed_ms / 1000).toFixed(1) + 's') : '') + '，已自动缓存到歌曲库</div>';
+    } else {
+      html += '<div class="music-probe-fail">✗ 测试失败：' + esc((d && d.error) || '未找到可播放歌曲') +
+        (d && d.elapsed_ms ? (' · 用时 ' + (d.elapsed_ms / 1000).toFixed(1) + 's') : '') + '</div>';
+    }
+    var steps = (d && d.steps) || [];
+    if(steps.length){
+      html += '<div class="music-probe-steps">' + steps.map(function(st){
+        return '<div class="music-probe-step ' + (st.ok ? 'ok' : 'fail') + '">' +
+          '<span class="dot">' + (st.ok ? '✓' : '✗') + '</span>' +
+          '<span class="name">' + esc(st.step || '') + (st.source ? (' · ' + esc(st.source)) : '') + '</span>' +
+          '<span class="detail">' + esc(st.detail || '') + '</span>' +
+        '</div>';
+      }).join('') + '</div>';
+    }
+    box.innerHTML = html;
+  }
+  async function miyinProbe(){
+    var q = ($('miyinProbeQuery') && $('miyinProbeQuery').value || '').trim();
+    if(!q){ toast('请输入要测试的歌名'); return; }
+    var btn = $('miyinProbeBtn'); if(btn) btn.disabled = true;
+    var box = $('miyinProbeResult'); if(box) box.innerHTML = '<span class="hint">正在测试在线点歌，请稍候…</span>';
+    try{
+      var r = await api('panel/api/music/miyin/probe', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({query:q})});
+      var d = r.data || {};
+      miyinRenderProbeResult(d);
+      if(r.ok && d.ok){
+        toast('在线点歌测试成功：' + ((d.entry && d.entry.title) || ''));
+        await musicRefresh(false);
+      } else {
+        toast('在线点歌测试失败：' + (d.error || ('HTTP ' + r.status)));
+      }
+    }catch(e){
+      if(box) box.innerHTML = '<div class="music-probe-fail">测试请求失败：' + esc(e && e.message || e) + '</div>';
+      toast('测试请求失败：' + (e && e.message || e));
+    }finally{ if(btn) btn.disabled = false; }
+  }
   if($('miyinEnabled')) $('miyinEnabled').addEventListener('change', miyinSyncEnabledTxt);
-  if($('miyinProvider')) $('miyinProvider').addEventListener('change', miyinSyncProviderUi);
+  if($('miyinProvider')) $('miyinProvider').addEventListener('change', function(){ miyinSetStatus(''); miyinSyncProviderUi(); });
   if($('miyinSave')) $('miyinSave').addEventListener('click', miyinSave);
+  if($('miyinProbeBtn')) $('miyinProbeBtn').addEventListener('click', miyinProbe);
+  if($('miyinProbeQuery')) $('miyinProbeQuery').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); miyinProbe(); } });
   if($('miyinTest')) $('miyinTest').addEventListener('click', miyinTest);
   if($('miyinClearKey')) $('miyinClearKey').addEventListener('click', async function(){
     if(!window.confirm('确定清除已保存的觅音访问口令 / 设备令牌吗？')) return;

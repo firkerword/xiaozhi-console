@@ -597,6 +597,24 @@ html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
 .music-source-status{min-height:18px;line-height:1.65;word-break:break-word}
 .music-source-status:empty{display:none}
 #miyinMeta{line-height:1.6}
+.music-probe{margin-top:4px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(10,18,32,.28);display:flex;flex-direction:column;gap:8px}
+.music-probe-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.music-probe-head b{font-size:12.5px;color:var(--txt)}
+.music-probe-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.music-probe-row input{flex:1 1 220px;min-width:0;height:34px;background:rgba(6,11,21,.75);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:0 10px;font-size:12.5px;outline:none}
+.music-probe-row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(90,214,255,.12)}
+.music-probe-row .btn{flex:0 0 auto;width:auto;padding:7px 14px}
+.music-probe-result{font-size:12px;line-height:1.6}
+.music-probe-ok{color:var(--ok,#34d399);font-weight:700;margin-bottom:6px}
+.music-probe-fail{color:var(--bad,#f87171);font-weight:700;margin-bottom:6px}
+.music-probe-steps{display:flex;flex-direction:column;gap:4px}
+.music-probe-step{display:grid;grid-template-columns:18px 110px minmax(0,1fr);gap:6px;align-items:flex-start;padding:4px 6px;border-radius:7px;background:rgba(128,128,128,.08);color:var(--dim)}
+.music-probe-step .dot{text-align:center;font-weight:800}
+.music-probe-step.ok .dot{color:var(--ok,#34d399)}
+.music-probe-step.fail .dot{color:var(--bad,#f87171)}
+.music-probe-step .name{color:var(--txt);font-weight:600;word-break:break-word}
+.music-probe-step .detail{min-width:0;word-break:break-word}
+@media (max-width:520px){.music-probe-step{grid-template-columns:18px minmax(0,1fr)}.music-probe-step .detail{grid-column:2}}
 .music-tip{display:flex;flex-direction:column;gap:6px;padding:10px 14px;border:1px dashed var(--line-soft);border-radius:12px;background:rgba(10,18,32,.22);font-size:12px;color:var(--dim);line-height:1.65}
 .music-tip-row{display:flex;gap:10px;align-items:flex-start}
 .music-tip-row b{flex:0 0 88px;color:var(--txt);font-weight:700}
@@ -612,7 +630,9 @@ html[data-theme="light"] .cfg-toggle{background:#ffffff;border-color:var(--line)
 html[data-theme="light"] .cfg-toggle:hover{border-color:var(--accent)}
 html[data-theme="light"] .music-upload-row,
 html[data-theme="light"] .music-provider-hint,
-html[data-theme="light"] .music-tip{background:#f7faff;border-color:var(--line-soft)}
+html[data-theme="light"] .music-tip,
+html[data-theme="light"] .music-probe{background:#f7faff;border-color:var(--line-soft)}
+html[data-theme="light"] .music-probe-row input{background:#fff;border-color:var(--line)}
 
 /* ---------- 时钟设置清爽布局 ---------- */
 .clock-form{display:flex;flex-direction:column;gap:14px}

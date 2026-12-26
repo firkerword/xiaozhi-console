@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 
@@ -153,6 +153,18 @@
         <div class="hint music-source-status" id="miyinStatus"></div>
       </div>
       <div class="hint" id="miyinMeta"></div>
+      <div class="music-probe">
+        <div class="music-probe-head">
+          <b>在线点歌测试</b>
+          <span class="hint">输入歌名，验证 搜索 → 解析直链 → 下载 → 缓存 全流程</span>
+        </div>
+        <div class="music-probe-row">
+          <input id="miyinProbeQuery" type="text" placeholder="例如：晴天 周杰伦" autocomplete="off">
+          <button class="btn sm" id="miyinProbeBtn" type="button">测试点歌</button>
+        </div>
+        <div id="miyinProbeResult" class="music-probe-result"><span class="hint">还没有测试记录</span></div>
+        <div class="hint" id="miyinCacheSummary" style="margin-top:6px"></div>
+      </div>
     </div>
 
     <div class="music-tip">
@@ -529,6 +541,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=52"></script>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>

@@ -424,12 +424,21 @@ def test_connection(cfg=None):
     }
 
 
-def resolve_to_library(query, cfg=None):
+SRC_LABELS = {"kw": "酷我", "wy": "网易云", "kg": "酷狗"}
+
+
+def _trace_add(trace, step, ok, source="", detail=""):
+    if trace is not None:
+        trace.append({"step": step, "ok": bool(ok), "source": source, "detail": str(detail or "")[:160]})
+
+
+def _resolve(query, cfg=None, trace=None, deadline_sec=None):
     cfg = cfg or {}
     q = _clean_query(query)
     if not q or music_store._norm(q) in getattr(music_store, "RANDOM_WORDS", set()):
+        _trace_add(trace, "整理歌名", False, "", "歌名为空或不是可搜索歌曲")
         return None
-    deadline = time.time() + RESOLVE_DEADLINE_SEC
+    deadline = time.time() + (deadline_sec or RESOLVE_DEADLINE_SEC)
     last_err = None
     variants = [q]
     if "的" in q:
@@ -438,33 +447,60 @@ def resolve_to_library(query, cfg=None):
             variants.append(alt)
     for src in _platforms_for(cfg):
         if time.time() >= deadline:
+            _trace_add(trace, "搜索", False, SRC_LABELS.get(src, src), "总耗时预算已用完")
             break
+        label = SRC_LABELS.get(src, src)
         search_fn, play_fn = SOURCE_FUNCS[src]
         ranked = []
+        search_err = ""
+        t_search = time.time()
         for sq in variants:
             if time.time() >= deadline:
                 break
             try:
                 songs = search_fn(sq, limit=5, timeout=min(4.0, max(1.0, deadline - time.time())))
             except Exception as e:
+                search_err = str(e)
                 last_err = e
                 continue
             ranked = _rank_candidates(sq, songs)
             if ranked:
                 break
+            if songs:
+                search_err = "找到 %d 条但都相关性低/像是伴奏翻唱" % len(songs)
+        if not ranked:
+            _trace_add(trace, "搜索", False, label,
+                       search_err or "没有找到匹配的歌曲")
+            continue
+        _trace_add(trace, "搜索", True, label,
+                   "命中 %d 首，首选：%s - %s" % (
+                       len(ranked), ranked[0].get("title", ""), ranked[0].get("artist", "")))
         for song in ranked[:4]:  # 已过滤低相关/伴奏/DJ 版本
             if time.time() >= deadline:
+                _trace_add(trace, "解析直链", False, label, "总耗时预算已用完")
                 break
+            name = "%s - %s" % (song.get("title", ""), song.get("artist", ""))
             try:
                 url, quality = play_fn(song, timeout=min(5.0, max(1.0, deadline - time.time() + 0.5)))
             except Exception as e:
                 last_err = e
+                _trace_add(trace, "解析直链", False, label, "%s（%s）" % (name, e))
                 continue
             if not isinstance(url, str) or not url.startswith(("http://", "https://")):
                 last_err = FreeSourceError("音源未返回播放直链")
+                _trace_add(trace, "解析直链", False, label, "%s（未返回直链）" % name)
+                continue
+            _trace_add(trace, "解析直链", True, label, "%s（%s）" % (name, quality))
+            try:
+                t_dl = time.time()
+                data = _download_source(url, timeout=min(15.0, max(2.0, deadline - time.time() + 3.5)))
+                _trace_add(trace, "下载音频", True, label,
+                           "%.2f MB，用时 %.1fs" % (len(data) / 1048576.0, time.time() - t_dl))
+            except Exception as e:
+                last_err = e
+                _trace_add(trace, "下载音频", False, label, "%s（%s）" % (name, e))
                 continue
             try:
-                data = _download_source(url, timeout=min(15.0, max(2.0, deadline - time.time() + 3.5)))
                 title = music_store._sanitize_title(str(song.get("title") or q)) or q[:80]
                 artist = str(song.get("artist") or "")
                 aliases_list = []
@@ -486,12 +522,49 @@ def resolve_to_library(query, cfg=None):
                     music_store.prune_online(int(cfg.get("cache_max") or 20))
                 except Exception:
                     pass
+                _trace_add(trace, "写入缓存", True, src, "已转码缓存：%s（id=%s）" % (
+                    title, entry.get("id") if isinstance(entry, dict) else ""))
                 logger.info("free source resolve ok: %s - %s (%s/%s) id=%s",
-                            title, artist, src, quality, entry.get("id"))
+                            title, artist, src, quality,
+                            entry.get("id") if isinstance(entry, dict) else "")
                 return entry
             except Exception as e:
                 last_err = e
+                _trace_add(trace, "写入缓存", False, label, str(e))
                 continue
     if last_err:
         logger.warning("free source resolve failed q=%r: %s", q, last_err)
     return None
+
+
+def resolve_to_library(query, cfg=None):
+    return _resolve(query, cfg, None)
+
+
+def probe(query, cfg=None):
+    trace = []
+    t0 = time.time()
+    entry = _resolve(query, cfg, trace, deadline_sec=12.0)
+    elapsed = int((time.time() - t0) * 1000)
+    if not entry:
+        err = "没有找到可播放的歌曲"
+        for item in reversed(trace):
+            if not item.get("ok") and item.get("detail"):
+                err = item["detail"]
+                break
+        return {
+            "ok": False,
+            "provider": "free",
+            "query": _clean_query(query),
+            "error": err,
+            "steps": trace,
+            "elapsed_ms": elapsed,
+        }
+    return {
+        "ok": True,
+        "provider": "free",
+        "query": _clean_query(query),
+        "entry": entry,
+        "steps": trace,
+        "elapsed_ms": elapsed,
+    }

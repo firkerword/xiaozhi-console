@@ -740,6 +740,28 @@ def _song_aliases(song):
     return ",".join(arr[:4])
 
 
+def probe(query):
+    """测试在线点歌全流程，返回每一步结果，供控制台反馈界面展示。"""
+    cfg = load_config()
+    q = _clean_query(query)
+    if not cfg.get("enabled"):
+        return {"ok": False, "provider": cfg.get("provider") or "auto", "query": q,
+                "error": "在线歌源尚未启用", "steps": [], "elapsed_ms": 0}
+    provider = detect_provider(cfg)
+    if provider == "free":
+        return free_source.probe(q, cfg)
+    t0 = time.time()
+    entry = resolve_to_library(q)
+    elapsed = int((time.time() - t0) * 1000)
+    steps = [{"step": "在线搜索与解析", "ok": bool(entry), "source": "觅音" if provider in ("qwex", "miyinmusic") else provider,
+              "detail": ("已缓存：" + str(entry.get("title") or "")) if entry else "未找到可播放歌曲，请检查觅音连接/音源/令牌"}]
+    if not entry:
+        return {"ok": False, "provider": provider, "query": q, "error": steps[-1]["detail"],
+                "steps": steps, "elapsed_ms": elapsed}
+    return {"ok": True, "provider": provider, "query": q, "entry": entry,
+            "steps": steps, "elapsed_ms": elapsed}
+
+
 def resolve_to_library(query):
     """搜索并解析第一首可播放歌曲，下载转码后加入 HA 歌曲库；失败返回 None。"""
     cfg = load_config()
