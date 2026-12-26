@@ -680,11 +680,11 @@ html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
 .music-fav-head b{font-size:12.5px;color:var(--accent)}
 .music-search-item{background:rgba(10,18,32,.22)}
 .music-search-item .music-title{font-size:13.5px}
-.music-fav-list{margin-top:0;max-height:min(40vh,360px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:2px 4px 2px 2px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;touch-action:pan-y}
-.music-fav-list::-webkit-scrollbar{width:6px}
-.music-fav-list::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
-.music-fav-list::-webkit-scrollbar-track{background:transparent}
-.music-fav-list:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:10px}
+.music-fav-list,.music-lib-list{margin-top:0;max-height:min(40vh,360px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:2px 4px 2px 2px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;touch-action:pan-y}
+.music-fav-list::-webkit-scrollbar,.music-lib-list::-webkit-scrollbar{width:6px}
+.music-fav-list::-webkit-scrollbar-thumb,.music-lib-list::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+.music-fav-list::-webkit-scrollbar-track,.music-lib-list::-webkit-scrollbar-track{background:transparent}
+.music-fav-list:focus-visible,.music-lib-list:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:10px}
 .music-import-box{margin-top:4px;padding:0;border:1px dashed var(--line-soft);border-radius:12px;background:rgba(10,18,32,.22);display:block;overflow:hidden}
 .music-import-head{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;list-style:none;user-select:none}
 .music-import-head::-webkit-details-marker{display:none}
@@ -715,6 +715,7 @@ html[data-theme="light"] .mp-btn.mp-play{color:#fff;background:linear-gradient(1
 html[data-theme="light"] .mp-btn.mp-play:hover{color:#fff}
 html[data-theme="light"] .music-row.is-current{background:#eef7ff;border-color:#8fc5ea}
 html[data-theme="light"] .music-fav-list::-webkit-scrollbar-thumb,
+html[data-theme="light"] .music-lib-list::-webkit-scrollbar-thumb,
 html[data-theme="light"] .music-search-result::-webkit-scrollbar-thumb{background:#c5d5e8}
 
 /* ---------- 歌曲页手机小屏适配 ---------- */
@@ -748,7 +749,7 @@ html[data-theme="light"] .music-search-result::-webkit-scrollbar-thumb{backgroun
   .music-search-result{max-height:min(250px,32vh);gap:7px}
   .music-fav-head{gap:2px 8px}
   .music-fav-head .hint{font-size:11.5px;line-height:1.5}
-  .music-fav-list{max-height:min(46vh,330px);padding:2px 2px 2px 0}
+  .music-fav-list,.music-lib-list{max-height:min(46vh,330px);padding:2px 2px 2px 0}
   .music-list{gap:8px}
   .music-row{gap:8px;padding:9px 10px;flex-wrap:nowrap;align-items:center}
   .music-main{flex:1 1 auto;min-width:0}

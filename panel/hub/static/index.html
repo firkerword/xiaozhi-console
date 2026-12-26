@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>小智控制台</title>
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
 
@@ -178,7 +178,7 @@
     <div class="card music-card">
       <div class="card-head">
         <h3>歌曲库</h3>
-        <span class="hint">保存在 HA 加载项 /data/xiaozhi_music/，智伴按需只下载当前一首</span>
+        <span class="hint">未收藏歌曲保存在 /data/xiaozhi_music/；已收藏歌曲在上方「收藏夹」管理</span>
       </div>
       <p class="muted music-desc">上传音频后自动转成设备友好的 16kHz 单声道 32kbps MP3；语音说“唱首歌 / 唱XX / 来首歌”时，智伴通过设备工具 <code>self.sing_song</code> 拉取并播放，<code>self.song_list</code> 查询歌单。</p>
       <div class="music-tffolder">
@@ -196,7 +196,8 @@
         <button class="btn" id="btnMusicRefresh" type="button">刷新列表</button>
         <span id="musicStatus" class="hint music-status"></span>
       </div>
-      <div id="musicList" class="music-list"><div class="hint">正在加载歌曲列表…</div></div>
+      <div class="music-fav-head"><b>歌曲列表</b><span class="hint" id="musicLibHint">加载中…</span></div>
+      <div id="musicList" class="music-list music-lib-list" tabindex="0" aria-label="歌曲库歌曲列表"><div class="hint">正在加载歌曲列表…</div></div>
     </div>
 
     <div class="card music-card" id="miyinCard">
@@ -643,6 +644,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="device.js?v=53"></script>
-<script src="app.js?v=39"></script>
+<script src="app.js?v=40"></script>
 </body>
 </html>

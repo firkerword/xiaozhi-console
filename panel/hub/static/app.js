@@ -1701,15 +1701,26 @@
         ? ('在线缓存：' + onlineSongs.length + ' 首 · 最近：' + onlineSongs.slice(-3).map(function(s){ return s.title + (s.singer ? (' - ' + s.singer) : ''); }).join('、'))
         : '在线缓存：暂无（在线点歌成功后会自动出现在歌曲列表和这里）';
     }
+    var listSongs = musicSongs.filter(function(s){ return !s.favorite; });
+    var prevScroll = box.scrollTop || 0;
+    if($('musicLibHint')){
+      $('musicLibHint').textContent = !musicSongs.length ? '暂无歌曲'
+        : (!listSongs.length ? '全部歌曲均已收藏' : ('共 ' + listSongs.length + ' 首未收藏' + (listSongs.length > 4 ? ' · 上下滑动查看' : '') + ' · 已收藏在收藏夹'));
+    }
     if(!musicSongs.length){
       box.innerHTML = '<div class="hint">还没有上传歌曲。上传后智伴说“唱首歌/唱XX”即可播放；无 HAOS 用户可改用设备 /var/upgrade/music/ 目录。</div>';
+      box.scrollTop = 0;
       return;
     }
-    var rows = musicSongs.map(function(s, i){
+    if(!listSongs.length){
+      box.innerHTML = '<div class="hint">歌曲库中的歌曲都已收藏，可在上方「收藏夹」管理；取消收藏后会重新回到这里。</div>';
+      box.scrollTop = 0;
+      return;
+    }
+    box.innerHTML = listSongs.map(function(s, i){
       var src = BASE + 'panel/api/music/file/' + encodeURIComponent(s.id);
       var aliases = (s.aliases && s.aliases.length) ? ('别名：' + s.aliases.join('、')) : '';
       var tag = (s.source === 'free' || s.source === 'miyin') ? ('在线缓存' + (s.singer ? (' · ' + s.singer) : '')) : '本地上传';
-      if(s.favorite) tag = '★ 已收藏 · ' + tag;
       return '<div class="music-row">' +
         '<div class="music-main">' +
           '<div class="music-title">' + (i + 1) + '. ' + esc(s.title) + '</div>' +
@@ -1721,7 +1732,7 @@
         '</div>' +
       '</div>';
     }).join('');
-    box.innerHTML = rows;
+    box.scrollTop = prevScroll;
     box.querySelectorAll('[data-music-play]').forEach(function(btn){
       btn.addEventListener('click', function(){ musicPlayerRowClick(btn.getAttribute('data-music-play')); });
     });
