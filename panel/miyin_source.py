@@ -56,6 +56,16 @@ def _default_config():
     }
 
 
+def _clean_key(raw):
+    s = str(raw or "").strip()
+    if s[:7].lower() == "bearer ":
+        s = s[7:].strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        s = s[1:-1].strip()
+    s = re.sub(r"\s+", "", s)
+    return s
+
+
 def _mask_key(key):
     s = str(key or "")
     if not s:
@@ -132,10 +142,8 @@ def save_config(update):
         if update.get("clear_key"):
             cfg["api_key"] = ""
         elif "api_key" in update:
-            key = str(update.get("api_key") or "").strip()
+            key = _clean_key(update.get("api_key"))
             if key:
-                if not key.startswith("myk_"):
-                    raise ValueError("设备密钥应以 myk_ 开头")
                 cfg["api_key"] = key
         if "platform" in update:
             p = str(update.get("platform") or "auto").strip().lower()
@@ -177,10 +185,9 @@ def _merge_override(base_cfg, overrides):
     if "base_url" in overrides and str(overrides.get("base_url") or "").strip():
         cfg["base_url"] = _validate_base_url(overrides.get("base_url"))
     if "api_key" in overrides and str(overrides.get("api_key") or "").strip():
-        key = str(overrides.get("api_key")).strip()
-        if not key.startswith("myk_"):
-            raise ValueError("设备密钥应以 myk_ 开头")
-        cfg["api_key"] = key
+        key = _clean_key(overrides.get("api_key"))
+        if key:
+            cfg["api_key"] = key
     if "platform" in overrides:
         p = str(overrides.get("platform") or "auto").strip().lower()
         cfg["platform"] = p if p in PLATFORMS or p == "auto" else "auto"

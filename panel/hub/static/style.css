@@ -594,9 +594,8 @@ html[data-theme="light"] .plugin-proxy-custom{background:rgba(241,247,255,.86)}
 .cfg-help{display:none;font-size:12px;color:var(--dim);line-height:1.7;margin:8px 0 10px;
   padding:8px 10px;background:rgba(10,18,32,.35);border:1px dashed var(--line-soft);border-radius:9px}
 .cfg-help.show{display:block}
-.cfg-body.collapsed{display:none}
-.cfg-group.cfg-body.collapsed{display:none}
+.cfg-body.collapsed{display:none !important}
 .cfg-group{display:flex;flex-direction:column;gap:8px}
 .cfg-group.cfg-folded{padding:10px 12px}
-.cfg-group.cfg-folded>.cfg-body{display:flex;flex-direction:column;gap:8px}
+.cfg-group.cfg-folded>.cfg-body:not(.collapsed){display:flex;flex-direction:column;gap:8px}
 #customClockSection,#schedCfgSection,#brightnessSection{display:flex;flex-direction:column;gap:8px}
